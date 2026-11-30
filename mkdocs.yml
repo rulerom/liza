@@ -147,6 +147,7 @@ nav:
       - Recorder Agent: recorder-agent.md
       - RTSP Camera Client: rtsp-client.md
       - CAN RTSP Publisher: rtp-service-client.md
+      - 'CAN RTSP: недельный прогон': can-rtsp-endurance.md
       - RTSP macOS Service: rtsp-service-macos.md
       - 'RTSP: длительный прогон': rtsp-endurance.md
       - Scoped-группы: scoped-groups.md
