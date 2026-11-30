@@ -80,6 +80,11 @@ CAN-задание `media.publish.start`, scoped WSS `/control` и connected UDP
 разрешён CAN-сервисам; обычные клиенты используют WebRTC.
 [Прежний пользовательский RTSP-профиль](docs/rtsp-client.md) сохранён отдельно.
 
+[7-day real-world endurance milestone](docs/can-rtsp-endurance.md):
+30 ноября один CAN RTSP процесс достиг 169 ч 51 мин uptime и продолжал
+публиковать RTP после повторных CAN-сессий. Сохранены SHA-256, журнал generations
+и доступные снимки ресурсов; это не измерение непрерывной доставки видео за неделю.
+
 ## Редактор
 
 Для Zed есть подсветка `.liza`, скобки, отступы и Outline. Выполните

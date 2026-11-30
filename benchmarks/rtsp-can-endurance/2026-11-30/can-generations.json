@@ -1,0 +1,126 @@
+{
+  "schema": 1,
+  "pid": 74349,
+  "binary_sha256": "2dbf25cf063d97eae5da6ffb2fdf388e926e5e3b101e22bf8ba70391c24b86f1",
+  "stdout_prefix_sha256": "e000a077ebdc96a44e307edf498c9b603d9c5a75fa56d7c517c134debf75cfd7",
+  "excluded_prefix_lines": 2,
+  "boundary_note": "The shared stdout log starts with a previous registration-only process. Its first two lines are excluded; this process begins at the last generation=1 record. No wall-clock timestamps are present for generation transitions.",
+  "attempts": 14,
+  "hello_ok_count": 10,
+  "accepted_assignment_count": 7,
+  "vgb1_ack_count": 7,
+  "generations": [
+    {
+      "generation": 1,
+      "stdout_line": 3,
+      "hello_ok": true,
+      "accepted_assignments": 1,
+      "rtc_route_messages": 1,
+      "vgb1_ack_messages": 1
+    },
+    {
+      "generation": 2,
+      "stdout_line": 8,
+      "hello_ok": true,
+      "accepted_assignments": 1,
+      "rtc_route_messages": 1,
+      "vgb1_ack_messages": 1
+    },
+    {
+      "generation": 3,
+      "stdout_line": 13,
+      "hello_ok": true,
+      "accepted_assignments": 1,
+      "rtc_route_messages": 1,
+      "vgb1_ack_messages": 1
+    },
+    {
+      "generation": 4,
+      "stdout_line": 18,
+      "hello_ok": false,
+      "accepted_assignments": 0,
+      "rtc_route_messages": 0,
+      "vgb1_ack_messages": 0
+    },
+    {
+      "generation": 5,
+      "stdout_line": 19,
+      "hello_ok": true,
+      "accepted_assignments": 1,
+      "rtc_route_messages": 1,
+      "vgb1_ack_messages": 1
+    },
+    {
+      "generation": 6,
+      "stdout_line": 24,
+      "hello_ok": false,
+      "accepted_assignments": 0,
+      "rtc_route_messages": 0,
+      "vgb1_ack_messages": 0
+    },
+    {
+      "generation": 7,
+      "stdout_line": 25,
+      "hello_ok": false,
+      "accepted_assignments": 0,
+      "rtc_route_messages": 0,
+      "vgb1_ack_messages": 0
+    },
+    {
+      "generation": 8,
+      "stdout_line": 26,
+      "hello_ok": true,
+      "accepted_assignments": 1,
+      "rtc_route_messages": 1,
+      "vgb1_ack_messages": 1
+    },
+    {
+      "generation": 9,
+      "stdout_line": 31,
+      "hello_ok": true,
+      "accepted_assignments": 0,
+      "rtc_route_messages": 0,
+      "vgb1_ack_messages": 0
+    },
+    {
+      "generation": 10,
+      "stdout_line": 33,
+      "hello_ok": true,
+      "accepted_assignments": 0,
+      "rtc_route_messages": 0,
+      "vgb1_ack_messages": 0
+    },
+    {
+      "generation": 11,
+      "stdout_line": 35,
+      "hello_ok": false,
+      "accepted_assignments": 0,
+      "rtc_route_messages": 0,
+      "vgb1_ack_messages": 0
+    },
+    {
+      "generation": 12,
+      "stdout_line": 36,
+      "hello_ok": true,
+      "accepted_assignments": 0,
+      "rtc_route_messages": 0,
+      "vgb1_ack_messages": 0
+    },
+    {
+      "generation": 13,
+      "stdout_line": 38,
+      "hello_ok": true,
+      "accepted_assignments": 1,
+      "rtc_route_messages": 1,
+      "vgb1_ack_messages": 1
+    },
+    {
+      "generation": 14,
+      "stdout_line": 43,
+      "hello_ok": true,
+      "accepted_assignments": 1,
+      "rtc_route_messages": 1,
+      "vgb1_ack_messages": 1
+    }
+  ]
+}

@@ -1,0 +1,45 @@
+{
+  "observation_start_utc": "2026-11-30T10:42:59.498143+00:00",
+  "observation_end_utc": "2026-11-30T10:43:00.098965+00:00",
+  "pid": 74349,
+  "ppid": 1,
+  "started_at_utc": "2026-11-23T08:29:33+00:00",
+  "elapsed_s": 612806,
+  "cpu_s": 99443.41,
+  "rss_bytes": 6946816,
+  "open_fds": 7,
+  "tcp_sockets": 3,
+  "established_tcp_sockets": 3,
+  "udp_sockets": 1,
+  "executable_name": "liza-rtsp-service",
+  "binary_sha256": "2dbf25cf063d97eae5da6ffb2fdf388e926e5e3b101e22bf8ba70391c24b86f1",
+  "stdout_prefix_bytes": 2239,
+  "stdout_prefix_sha256": "e000a077ebdc96a44e307edf498c9b603d9c5a75fa56d7c517c134debf75cfd7",
+  "stderr_prefix_bytes": 24211661,
+  "stderr_prefix_sha256": "7f7c5a0ab86b4d0639e09452c7e548027263bff55e31be5516a4748729beb156",
+  "health_line_count": 122505,
+  "latest_health_samples": [
+    {
+      "ready": 1,
+      "received": 379997,
+      "sent": 380427,
+      "input_age_ms": 2,
+      "output_age_ms": 2
+    },
+    {
+      "ready": 1,
+      "received": 381094,
+      "sent": 381526,
+      "input_age_ms": 2,
+      "output_age_ms": 2
+    },
+    {
+      "ready": 1,
+      "received": 382121,
+      "sent": 382555,
+      "input_age_ms": 91,
+      "output_age_ms": 91
+    }
+  ],
+  "health_timestamps": "Not present on these log lines; age fields are relative to their emission, not to this snapshot."
+}
