@@ -162,6 +162,15 @@ nav:
       - CAN RTSP Publisher: rtp-service-client.md
       - Архив · RTSP без CAN: rtsp-client.md
       - Архив · служба RTSP для macOS: rtsp-service-macos.md
+  - API:
+      - Справочник: api.md
+      - Регионы и буферы: api-memory.md
+      - Консоль, аргументы и файлы: api-io.md
+      - UTF-8 и JSON: api-data.md
+      - TCP, UDP и Reactor: api-net.md
+      - TLS и HMAC: api-tls.md
+      - Дочерние процессы: api-process.md
+      - Группы, потоки и каналы: api-groups.md
   - Исследования:
       - Каталог и границы выводов: research.md
       - Измерения производительности: benchmarks.md
