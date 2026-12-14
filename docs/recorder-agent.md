@@ -2,7 +2,7 @@
 
 Экспериментальный агент Liza принимает `recording.start` через CAN/WSS,
 запускает существующий нативный VideoGrace Recorder и публикует один MP4/M4A
-в Storage через HTTPS. Код Python-сервисов не меняется. Нужен актуальный
+в хранилище через HTTPS. Нужен актуальный
 Recorder с поддержкой `--stop-file` и `VG_ACCESS_TOKEN`.
 
 ## Сборка и запуск

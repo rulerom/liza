@@ -1,13 +1,28 @@
 ---
-description: "Bounded VideoGrace CAN example.echo worker на Liza: WSS, typed JSON, heartbeat, assignment fencing и cleanup."
+description: "Как принять задание example.echo через WSS, вернуть ответ и обработать отмену."
 ---
 
 # CAN Echo Worker
 
-`examples/apps/liza_can.liza` — однопоточный worker для
-[опубликованного CAN-протокола](https://videograce.ru/doc/developer/protocol/can/).
-JSON и машина назначений написаны на Liza; TLS использует существующий backend.
-Изменений compiler, production runtime и общей JSON-библиотеки нет.
+Программа `examples/apps/liza_can.liza` подключается к VideoGrace и выполняет
+одно задание за раз. Разбор JSON и управление заданиями реализованы на Liza.
+[Протокол CAN](https://videograce.ru/doc/developer/protocol/can/) · [Словарь](glossary.md)
+
+```mermaid
+sequenceDiagram
+    participant W as Исполнитель
+    participant C as Сервер CAN
+    W->>C: hello
+    C-->>W: hello_ok
+    C->>W: job · example.echo
+    W->>C: job_ack · accepted
+    alt Задание выполнено
+        W->>C: job_event · completed
+    else Отмена до завершения
+        C->>W: job_cancel
+        W->>C: job_event · cancelled
+    end
+```
 
 ## Запуск
 

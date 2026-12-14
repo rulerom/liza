@@ -109,6 +109,7 @@ nav:
   - Начало работы:
       - Быстрый старт: getting-started.md
       - Практикум: practice.md
+      - Словарь: glossary.md
       - Редактор Zed: editor.md
       - Карта примеров: reference-programs.md
   - Язык:
@@ -117,15 +118,15 @@ nav:
       - Исполняемое ядро: core.md
       - Числовая модель: numeric-model.md
       - Модули: modules.md
-      - Generics: generics.md
+      - Обобщённые типы и функции: generics.md
       - Байтовые литералы: byte-literals.md
       - Эффекты и I/O: io-model.md
   - Память и владение:
       - Регионы и память: regions.md
       - Ресурсные структуры: resource-structures.md
-      - Readonly-заимствование: readonly-access.md
-      - Mutable-заимствование: mutable-access.md
-      - Локальные subviews: local-subviews.md
+      - Заимствование для чтения: readonly-access.md
+      - Изменяемое заимствование: mutable-access.md
+      - Срезы представлений: local-subviews.md
       - Линейные результаты и Vec: bounded-vec.md
       - Явный рост Vec: vec-reserve.md
   - Библиотеки:
@@ -134,8 +135,8 @@ nav:
       - Владеющий String: owned-string.md
       - StringBuilder: string-builder.md
       - Потоковый JSON: json.md
-      - JSON Reader/Writer: json-access.md
-      - JSON tokenizer (контракт): json-tokenizer.md
+      - Чтение и запись JSON: json-access.md
+      - Контракт токенизатора JSON: json-tokenizer.md
       - Таблица соединений: connection-table.md
       - Запись файлов и liza-copy: file-output.md
       - Дочерние процессы: child-process.md
@@ -147,15 +148,15 @@ nav:
       - HTTP и WebSocket: http-websocket.md
       - HTTPS/WSS и TLS: tls-transport.md
       - Scoped-группы: scoped-groups.md
-      - Изолированные workers: scoped-workers.md
+      - Изолированные исполнители: scoped-workers.md
       - Scoped-канал u32: scoped-channels.md
   - Приложения:
       - Разбор программы Vec: bounded-vec-walkthrough.md
       - CLI-приложение liza-text: cli.md
-      - TCP message server: message-server.md
+      - Сервер сообщений TCP: message-server.md
       - Message Router: message-router.md
       - L4 TCP Proxy: tcp-proxy.md
-      - TCP Proxy Operations: tcp-proxy-operations.md
+      - Эксплуатация TCP-прокси: tcp-proxy-operations.md
       - CAN Echo Worker: can-worker.md
       - Recorder Agent: recorder-agent.md
       - CAN RTSP Publisher: rtp-service-client.md
@@ -164,7 +165,7 @@ nav:
   - Исследования:
       - Каталог и границы выводов: research.md
       - Измерения производительности: benchmarks.md
-      - Verification pipeline: verification-pipeline.md
+      - Этапы проверки программ: verification-pipeline.md
       - 'CAN RTSP: недельный прогон': can-rtsp-endurance.md
       - 'Архив RTSP: длительный прогон': rtsp-endurance.md
       - История архитектурных этапов: architecture-history.md
