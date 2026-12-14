@@ -11,7 +11,7 @@ description: "Первая программа на Liza: проверка исх
 
 | Система | Проверенная архитектура | Инструменты |
 | --- | --- | --- |
-| Linux | x86-64 | Python, Clang и системный toolchain для линковки |
+| Linux | x86-64 | Python, Clang и системный компоновщик |
 | macOS | ARM64 / Apple Silicon | Python и Xcode Command Line Tools с Clang |
 | Windows | x86-64 | Python, Clang, MSVC Build Tools и Windows SDK; x64 Native Tools Command Prompt |
 
@@ -68,7 +68,7 @@ build\hello.exe
 
 ## Явный выбор LLVM/Clang
 
-Liza использует выбранный Clang и для определения target/ABI, и для сборки.
+Liza использует выбранный Clang и для определения целевой платформы и ABI, и для сборки.
 Можно выбрать LLVM 23 вместо системного Apple Clang без изменения исходника:
 
 ```sh
@@ -77,7 +77,7 @@ python3 -m liza build examples/hello.liza --clang /opt/homebrew/opt/llvm/bin/cla
 ```
 
 Это путь Homebrew на Apple Silicon; проверьте фактическую версию установленного
-пакета. Для тестов и benchmark runners, которые ищут `clang` в PATH:
+пакета. Для тестов и сценариев измерений, которые ищут `clang` в PATH:
 
 ```sh
 PATH=/opt/homebrew/opt/llvm/bin:$PATH python3 -m unittest discover -s tests -v
@@ -85,5 +85,5 @@ PATH=/opt/homebrew/opt/llvm/bin:$PATH python3 -m unittest discover -s tests -v
 
 Путь не закрепляет версию пакета навсегда. Для воспроизводимых измерений сохраняйте
 полный вывод `clang --version` вместе с target, флагами и хешами артефактов.
-Системные инструменты линковки и SDK по-прежнему необходимы. Закреплённые toolchains
+Системные инструменты линковки и SDK по-прежнему необходимы. Наборы инструментов
 отдельных экспериментов Verified имеют собственные контракты версий.

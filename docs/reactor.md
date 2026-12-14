@@ -2,11 +2,9 @@
 description: "Однопоточный TCP reactor Liza: ограниченный владелец сокетов, readiness, WouldBlock и backpressure восьми клиентов."
 ---
 
-# TCP reactor · срез 0.0.28
+# Reactor на примере TCP-сервера
 
-Завершён в [PR #6](https://github.com/rulerom/liza/pull/6), слитом в `main`.
-Платформенные проверки Linux/macOS/Windows прошли; это не расширяет
-область доказательств Liza Verified.
+Пример проверен на Linux, macOS и Windows. [История реализации](https://github.com/rulerom/liza/pull/6) · [Границы проверки](verification-pipeline.md)
 
 `liza-reactor` обслуживает до восьми TCP-клиентов в одном потоке. Протокол
 сохраняется из [message server](message-server.md): четыре байта длины
