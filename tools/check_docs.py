@@ -30,7 +30,26 @@ class CodeBlocks(HTMLParser):
             self.current = None
 
 
+def check_api():
+    """Compare documented library declarations with the trusted Liza sources."""
+    declarations = {}
+    for path in (ROOT / 'liza/stdlib').glob('*.liza'):
+        for name, args in re.findall(r'^fn (\w+\.\w+)([^{\n]+)', path.read_text(encoding='utf-8'), re.M):
+            declarations[name] = (name + args).strip()
+
+    documented = {}
+    for page in (ROOT / 'docs').glob('api-*.md'):
+        text = page.read_text(encoding='utf-8')
+        for name, signature in re.findall(r'^### (\w+\.\w+)\n\n```liza\n([^\n]+)\n```', text, re.M):
+            assert name not in documented, f'Duplicate API entry: {name}'
+            documented[name] = signature
+    for name, signature in declarations.items():
+        assert documented.get(name) == signature, f'Update API entry: {signature}'
+    print(f'{len(declarations)} library declarations checked against {len(documented)} API entries.')
+
+
 def check():
+    check_api()
     lexer = get_lexer_by_name('liza')
     assert lexer.name == 'Liza', 'Liza Pygments entry point not installed'
     assert (Keyword, 'mut') in list(lexer.get_tokens('borrow mut value:Holder'))

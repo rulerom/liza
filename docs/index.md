@@ -64,5 +64,5 @@ flowchart LR
 
 ## Дальше
 
-[Как выбрать сетевую модель](networking.md) · [Исследования](research.md) ·
+[Справочник API](api.md) · [Как выбрать сетевую модель](networking.md) · [Исследования](research.md) ·
 [План разработки](roadmap.md) · [Лицензия](license.md)
