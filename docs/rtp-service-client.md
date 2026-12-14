@@ -44,11 +44,15 @@ python3 -m liza build --project-root examples \
   "vg_ip": "192.0.2.20",
   "vg_peer": "vg.example.org",
   "service_token_file": "/private/path/service-token",
-  "client_version": 619,
+  "client_version": 621,
   "run_ms": 0,
   "rtp_pace_ms": 1
 }
 ```
+
+Значение `client_version` в примере условное. Уточните версию на своём сервере.
+Если CAN принял задание, но сервер отклонил вход с `UpdateRequired`, обновите
+`client_version`, перезапустите процесс и отправьте новое задание.
 
 Адрес подключения числовой IPv4; `vg_peer` задаёт проверяемую TLS-идентичность.
 По умолчанию используется системное доверие, `ca_file` явно задаёт другой CA.

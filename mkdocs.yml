@@ -102,14 +102,15 @@ not_in_nav: |
   sg4-b2-dual-owners.md
   gateway-reproduction.md
   network-performance.md
+  roadmap-history.md
 
 nav:
   - Главная: index.md
   - Начало работы:
       - Быстрый старт: getting-started.md
+      - Практикум: practice.md
       - Редактор Zed: editor.md
       - Карта примеров: reference-programs.md
-      - Лицензия: license.md
   - Язык:
       - Основы: basics.md
       - Модель вычислений и памяти: design.md
@@ -117,13 +118,16 @@ nav:
       - Числовая модель: numeric-model.md
       - Модули: modules.md
       - Generics: generics.md
+      - Байтовые литералы: byte-literals.md
+      - Эффекты и I/O: io-model.md
+  - Память и владение:
       - Регионы и память: regions.md
       - Ресурсные структуры: resource-structures.md
       - Readonly-заимствование: readonly-access.md
       - Mutable-заимствование: mutable-access.md
       - Локальные subviews: local-subviews.md
-      - Байтовые литералы: byte-literals.md
-      - Эффекты и I/O: io-model.md
+      - Линейные результаты и Vec: bounded-vec.md
+      - Явный рост Vec: vec-reserve.md
   - Библиотеки:
       - UTF-8: utf8.md
       - Потоковый UTF-8: utf8-stream.md
@@ -132,41 +136,40 @@ nav:
       - Потоковый JSON: json.md
       - JSON Reader/Writer: json-access.md
       - JSON tokenizer (контракт): json-tokenizer.md
-      - Линейные результаты и Vec: bounded-vec.md
-      - Явный рост Vec: vec-reserve.md
       - Таблица соединений: connection-table.md
-  - Сеть и потоки:
+      - Запись файлов и liza-copy: file-output.md
+      - Дочерние процессы: child-process.md
+  - Сеть и параллелизм:
       - Выбор модели: networking.md
       - UDP: udp.md
       - TCP: tcp.md
       - Reactor: reactor.md
       - HTTP и WebSocket: http-websocket.md
       - HTTPS/WSS и TLS: tls-transport.md
-      - Дочерние процессы: child-process.md
-      - CAN Echo Worker: can-worker.md
-      - Recorder Agent: recorder-agent.md
-      - RTSP Camera Client: rtsp-client.md
-      - CAN RTSP Publisher: rtp-service-client.md
-      - 'CAN RTSP: недельный прогон': can-rtsp-endurance.md
-      - RTSP macOS Service: rtsp-service-macos.md
-      - 'RTSP: длительный прогон': rtsp-endurance.md
       - Scoped-группы: scoped-groups.md
       - Изолированные workers: scoped-workers.md
       - Scoped-канал u32: scoped-channels.md
-  - Примеры приложений:
+  - Приложения:
       - Разбор программы Vec: bounded-vec-walkthrough.md
       - CLI-приложение liza-text: cli.md
-      - Запись файлов и liza-copy: file-output.md
       - TCP message server: message-server.md
       - Message Router: message-router.md
       - L4 TCP Proxy: tcp-proxy.md
       - TCP Proxy Operations: tcp-proxy-operations.md
+      - CAN Echo Worker: can-worker.md
+      - Recorder Agent: recorder-agent.md
+      - CAN RTSP Publisher: rtp-service-client.md
+      - Архив · RTSP без CAN: rtsp-client.md
+      - Архив · служба RTSP для macOS: rtsp-service-macos.md
   - Исследования:
       - Каталог и границы выводов: research.md
       - Измерения производительности: benchmarks.md
       - Verification pipeline: verification-pipeline.md
+      - 'CAN RTSP: недельный прогон': can-rtsp-endurance.md
+      - 'Архив RTSP: длительный прогон': rtsp-endurance.md
       - История архитектурных этапов: architecture-history.md
   - Проект:
       - План разработки: roadmap.md
       - Достигнутые рубежи: milestones.md
       - Цель Verified Network Gateway: network-gateway.md
+      - Лицензия: license.md
