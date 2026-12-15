@@ -15,7 +15,7 @@ from liza.stdlib import link_flags
 
 ABI = {'offer': ('u32',), 'octet': ('u32',), 'answer': ('View<u8>',),
        'send': ('u32', 'View<u8>'), 'state': (), 'close': (), 'count': (),
-       'reserve': (), 'shed': ('u32',), 'drop': ('u32',)}
+       'reserve': (), 'shed': ('u32',), 'drop': ('u32',), 'repair': ('u32',)}
 
 
 def binding(fn, lines):

@@ -10,7 +10,7 @@ import rtsp.config
 import can.text
 
 struct Hub {
-    limit:u32;mbps:u32;connected:u32;started:u32
+    limit:u32;mbps:u32;connected:u32;started:u32;repairs:u32
     meter:camera.budget.Meter;offer:httpws.bytes.Wire
 }
 fn count(mask:u32)->u32 {
@@ -26,7 +26,7 @@ fn decimal(borrow mut wire:httpws.bytes.Wire,n:u32)->bool {
     }
     return httpws.bytes.append(borrow mut wire,view digits[pos..10])
 }
-fn stats(active:u32,used:u32,limit:u32,mbps:u32,shed:u32)->httpws.bytes.Wire {
+fn stats(active:u32,used:u32,limit:u32,mbps:u32,shed:u32,repairs:u32)->httpws.bytes.Wire {
     var w=httpws.bytes.empty()
     a=httpws.bytes.append(borrow mut w,b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{\"active\":")
     b=decimal(borrow mut w,active)
@@ -38,6 +38,8 @@ fn stats(active:u32,used:u32,limit:u32,mbps:u32,shed:u32)->httpws.bytes.Wire {
     h=decimal(borrow mut w,mbps)
     i=httpws.bytes.append(borrow mut w,b",\"shed\":")
     j=decimal(borrow mut w,shed)
+    r=httpws.bytes.append(borrow mut w,b",\"repairs\":")
+    sent=decimal(borrow mut w,repairs)
     k=httpws.bytes.put(borrow mut w,125)
     return w
 }
@@ -60,7 +62,7 @@ fn tick(initial:Hub,owner:net.Reactor,body:View<u8>)->Tick:io,alloc {
             hub.offer=wire
         }
     }
-    info=stats(count(hub.started),used,hub.limit,hub.mbps,hub.meter.shed)
+    info=stats(count(hub.started),used,hub.limit,hub.mbps,hub.meter.shed,hub.repairs)
     raw=info.data;bytes=hub.offer.data
     var offer=view bytes[0..hub.offer.len]
     if used>=hub.limit {offer=b"HTTP/1.1 429 Too Many Requests\r\nCache-Control: no-store\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"}
@@ -74,7 +76,7 @@ fn serve(owner:net.Reactor,body:View<u8>,limit:u32,mbps:u32)->u32:io,alloc {
     var config=Source(can.text.empty(),net.ipv4(127,0,0,1,1))
     match source() {Err(e)=>{closed=net.reactor_close(move owner);log=console.errln("Expected rtsp://IPv4[:port]/path in camera.url");return 2} Ok(v)=>{config=v}}
     var r=move owner
-    var hub=Hub(limit,mbps,0,0,camera.budget.create(mbps,clock()),httpws.bytes.empty())
+    var hub=Hub(limit,mbps,0,0,0,camera.budget.create(mbps,clock()),httpws.bytes.empty())
     while true {
         match net.reactor_poll(r,50) {Err(e)=>{break} Ok(n)=>{}}
         (next,updated)=tick(hub,move r,body);r=move next;hub=updated
@@ -199,7 +201,7 @@ fn packet(borrow mut hub:Hub,now:u64,borrow mut seq:Counter,payload:View<u8>,sta
 struct StreamResult {listener:net.Reactor;code:u32;hub:Hub}
 fn pump(owner:net.Reactor,initial:rtsp.tcp.Client,url:can.text.Value,https:net.Reactor,body:View<u8>,start_hub:Hub)->StreamResult:io,alloc {
     var hub=start_hub
-    var listener=move https;var check_due:u64=0
+    var listener=move https;var check_due:u64=0;var repair_due:u64=0
     var r=move owner;var client=move initial
     b=can.text.empty();empty=rtsp.sdp.Nal([0;256],0)
     var state=State(0,0,false,0,0,b,url,b,rtsp.sdp.Video(0,b,b,empty,empty,0,0),0)
@@ -210,6 +212,22 @@ fn pump(owner:net.Reactor,initial:rtsp.tcp.Client,url:can.text.Value,https:net.R
         now=clock()
         if now==0||(state.waiting&&now>=state.camera_due) {code=21;break}
         if state.camera_phase==8 {break}
+        if now>=repair_due {
+            // Reserve ten percent of the bucket for fresh video. Charge every retry.
+            var credit=hub.meter.credit[7]
+            reserve=hub.meter.rate/10
+            if credit>reserve {credit=credit-reserve} else {credit=0}
+            cost=rtc.repair(u32(credit))
+            if cost!=0 {
+                hub.repairs=u32.wrap(u64(hub.repairs)+1)
+                var tier:u32=0
+                while tier<8 {
+                    hub.meter.credit[tier]=hub.meter.credit[tier]-u64(cost)
+                    tier=tier+1
+                }
+            }
+            repair_due=now+3
+        }
         if now>=check_due {
             (https_next,new_hub)=tick(hub,move listener,body);listener=move https_next;hub=new_hub
             check_due=clock()+25

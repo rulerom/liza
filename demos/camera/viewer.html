@@ -22,12 +22,28 @@ aside{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:14px;color:#a6bad2;marg
 <aside><span id="streams">Потоки · …</span><span id="budget"></span><span id="pending"></span></aside>
 <video autoplay playsinline muted controls aria-label="Видео с камеры"></video>
 <footer><output aria-live="polite">Готово к подключению</output><button>Подключиться</button></footer>
+<p id="quality" style="color:#a6bad2;font-size:14px"></p>
 <p id="warning" role="status"></p>
 </main>
 <script type="module">
 const video=document.querySelector('video'), status=document.querySelector('output'), button=document.querySelector('button');
 const headers={'X-Liza-Viewer':'1'};
 let current;
+const quality=document.querySelector('#quality');
+async function measure(session){
+  try{
+    const reports=await session.peer.getStats();
+    if(session!==current) return;
+    for(const r of reports.values()){
+      if(r.type!=='inbound-rtp'||(r.kind??r.mediaType)!=='video') continue;
+      quality.textContent=['Этот браузер','Потери RTP '+(r.packetsLost??'—')+' / '+(r.packetsReceived??'—')+' принято',
+        'NACK '+(r.nackCount??'—'),'PLI '+(r.pliCount??'—'),'Паузы '+(r.freezeCount??'—'),
+        (r.framesPerSecond??'—')+' кадр/с'].join(' · ');
+    }
+  }catch{}
+  if(session===current) session.sample=setTimeout(()=>measure(session),1000);
+}
+
 async function refresh(){
   const streams=document.querySelector('#streams');
   try {
@@ -50,11 +66,13 @@ function stop(message) {
   current=null;
   if(session){
     clearTimeout(session.timer);
+    clearTimeout(session.sample);
     session.abort.abort();
     if(session.control?.readyState==='open') session.control.send('stop');
     session.peer.close();
   }
   video.srcObject=null;
+  quality.textContent='';
   status.textContent=message;
   button.textContent='Подключиться';
 }
@@ -74,6 +92,7 @@ async function start(){
   peer.ontrack=({track})=>{
     if(current!==session) return;
     video.srcObject=new MediaStream([track]);
+    measure(session);
     video.onplaying=()=>{
       if(current===session){clearTimeout(session.timer);status.textContent='Прямой эфир'}
     };
