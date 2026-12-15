@@ -52,18 +52,25 @@ fn run(w:lui.Window)->u32:io,alloc {
 }
 
 fn main()->u32:io,alloc {
-    match lui.window(b"Liza  /  LUI",460,356) {
+    match lui.resizable_window(b"Liza  /  LUI",460,356) {
         Err(e)=>{return 1}
         Ok(w)=>{
-            title=done(lui.label(w,lui.ControlId(1),b"",lui.Rect(28,52,404,32)))
-            field=done(lui.input(w,lui.ControlId(2),b"",lui.Rect(28,98,404,44)))
-            show=done(lui.button(w,lui.ControlId(3),b"",lui.Rect(28,162,262,42)))
-            clear=done(lui.button(w,lui.ControlId(4),b"",lui.Rect(302,162,130,42)))
-            preview=done(lui.label(w,lui.ControlId(5),b"",lui.Rect(28,232,404,42)))
-            theme=done(lui.button(w,lui.ControlId(7),b"",lui.Rect(28,290,196,38)))
-            language=done(lui.button(w,lui.ControlId(8),b"",lui.Rect(236,290,196,38)))
+            body=lui.Group(1)
+            actions=lui.Group(2)
+            settings=lui.Group(3)
+            line=lui.Style(0,12,lui.Align.Center)
+            root=done(lui.column(w,body,lui.Group(0),lui.Size(0,0),lui.Style(28,16,lui.Align.Start)))
+            title=done(lui.label_in(w,lui.ControlId(1),b"",body,lui.Size(0,32)))
+            field=done(lui.input_in(w,lui.ControlId(2),b"",body,lui.Size(0,44)))
+            first=done(lui.row(w,actions,body,lui.Size(0,42),line))
+            show=done(lui.button_in(w,lui.ControlId(3),b"",actions,lui.Size(0,42)))
+            clear=done(lui.button_in(w,lui.ControlId(4),b"",actions,lui.Size(130,42)))
+            preview=done(lui.label_in(w,lui.ControlId(5),b"",body,lui.Size(0,0)))
+            last=done(lui.row(w,settings,body,lui.Size(0,38),line))
+            theme=done(lui.button_in(w,lui.ControlId(7),b"",settings,lui.Size(0,38)))
+            language=done(lui.button_in(w,lui.ControlId(8),b"",settings,lui.Size(0,38)))
             enter=done(lui.default_button(w,lui.ControlId(3)))
-            if !title||!field||!show||!clear||!preview||!enter||!theme||!language {
+            if !root||!first||!last||!title||!field||!show||!clear||!preview||!enter||!theme||!language {
                 closed=lui.destroy(move w)
                 return 2
             }

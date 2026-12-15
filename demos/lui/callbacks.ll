@@ -31,3 +31,13 @@ define i32 @lui_model_key(ptr %m, i32 %action, i32 %shift, ptr %p, i32 %n) {
   %r = call i32 @liza_lui.key(ptr %m, i32 %action, i32 %shift, {ptr, i32} %text)
   ret i32 %r
 }
+define i32 @lui_model_resize(ptr %m, i32 %w, i32 %h) {
+  %r = call i32 @liza_lui.resize(ptr %m, i32 %w, i32 %h)
+  ret i32 %r
+}
+define i32 @lui_model_place(ptr %m, i32 %kind, i32 %id, i32 %parent, i32 %w, i32 %h, i32 %pad, i32 %gap, i32 %align, ptr %p, i32 %n) {
+  %base = insertvalue {ptr, i32} zeroinitializer, ptr %p, 0
+  %text = insertvalue {ptr, i32} %base, i32 %n, 1
+  %r = call i32 @liza_lui.place(ptr %m, i32 %kind, i32 %id, i32 %parent, i32 %w, i32 %h, i32 %pad, i32 %gap, i32 %align, {ptr, i32} %text)
+  ret i32 %r
+}

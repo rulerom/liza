@@ -26,14 +26,16 @@ ABI = {
     'measure': (U, [V]),
     'clipboard': (U, [V]),
     'read': (U, [W, U, 'lui.Value']),
-    'open': (W, [V, U, U]),
+    'open': (W, [V, U, U, U]),
+    'place': (U, [W] + [U]*8 + [V]),
     'ready': (U, [W]),
     'add': (U, [W, U, U, V, U, U, U, U]),
     'update': (U, [W, U, V]),
     'wait': (U, [W]),
     'destroy': (U, [W]),
 }
-BORROW = {'lui.set_theme', 'lui.set_locale', 'lui.bind_caption',
+BORROW = {'lui.row', 'lui.column', 'lui.input_in', 'lui.button_in', 'lui.label_in',
+          'lui.set_theme', 'lui.set_locale', 'lui.bind_caption',
           'lui.input', 'lui.read_text', 'lui.default_button', 'lui.draw_input',
           'lui.button', 'lui.label', 'lui.set_text', 'lui.next_event'}
 
@@ -71,6 +73,8 @@ def check_callbacks(module):
     scalar = (U, 'value')
     expected = {
         'lui.initialize': [model, scalar, scalar],
+        'lui.resize': [model, scalar, scalar],
+        'lui.place': [model] + [scalar]*8 + [(V, 'value')],
         'lui.store': [model] + [scalar]*6 + [(V, 'value')],
         'lui.read': [('lui.Model', 'readonly'), scalar, ('lui.Value', 'mutable')],
         'lui.key': [model, scalar, scalar, (V, 'value')],

@@ -12,13 +12,18 @@ from liza.modules import load_program
 class LuiTests(unittest.TestCase):
     def test_api(self):
         module, ir = compile_app()
-        self.assertIn('declare ptr @lui_open(ptr, i32, i32, i32)', ir)
+        self.assertIn('declare ptr @lui_open(ptr, i32, i32, i32, i32)', ir)
         self.assertIn('lui.Window', dump(module))
         surface = {f.name: ([p['type'] for p in f.params], f.result_type,
                             [i for i, p in enumerate(f.params) if p['mode'] == 'borrow'])
                    for f in module if f.name.startswith('lui.')}
         control = (['lui.Window', 'lui.ControlId', 'View<u8>', 'lui.Rect'], 'lui.Status', [0])
+        group = (['lui.Window', 'lui.Group', 'lui.Group', 'lui.Size', 'lui.Style'], 'lui.Status', [0])
+        child = (control[0][:-1] + ['lui.Group', 'lui.Size'], 'lui.Status', [0])
         expected = {
+            'lui.resizable_window': (['View<u8>', 'u32', 'u32'], 'Result<lui.Window,lui.Error>', []),
+            'lui.row': group, 'lui.column': group,
+            'lui.button_in': child, 'lui.input_in': child, 'lui.label_in': child,
             'lui.window': (['View<u8>', 'u32', 'u32'], 'Result<lui.Window,lui.Error>', []),
             'lui.set_theme': (['lui.Window', 'lui.Theme'], 'lui.Status', [0]),
             'lui.set_locale': (['lui.Window', 'lui.Locale'], 'lui.Status', [0]),
@@ -77,6 +82,8 @@ class LuiTests(unittest.TestCase):
                 ('a=lui.destroy(move w);b=lui.read_text(w,lui.ControlId(2));return 0', 'move|available'),
                 ('a=lui.set_theme(w,lui.Locale.English);return 0', 'Theme'),
                 ('a=lui.destroy(move w);b=lui.set_locale(w,lui.Locale.English);return 0', 'move|available'),
+                ('a=lui.row(w,lui.ControlId(1),lui.Group(0),lui.Size(0,0),lui.Style(0,0,lui.Align.End));return 0', 'Group'),
+                ('a=lui.destroy(move w);b=lui.button_in(w,lui.ControlId(1),b"x",lui.Group(1),lui.Size(0,0));return 0', 'move|available'),
                 ('a=luihost.wait(w);return 0', 'private native'),
                 ('a=lui.set_text(w,1,b"x");return 0', 'ControlId'),
             ]:
