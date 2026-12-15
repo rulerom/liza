@@ -16,7 +16,7 @@ BUILTINS = set(SCALAR_TYPES) | {'HmacError','process.Child','ProcessError','Proc
 RESERVED = {'console','file','memory','vec','utf8','utf8_stream','cli','net','framing','json','workers','channels','groups','tls','hmac','process'}
 
 
-def load_program(source, project_root=None, *, native_namespaces=()):
+def load_program(source, project_root=None, *, native_namespaces=(), native_resources=(), native_owners=None):
     reserved = RESERVED.union(native_namespaces)
     source = Path(source).absolute()
     root = Path(project_root).absolute() if project_root is not None else source.parent
@@ -87,6 +87,9 @@ def load_program(source, project_root=None, *, native_namespaces=()):
         if name in symbols:
             raise CompileError(Token(name,1,1), "module namespace conflicts with declaration "+name)
     combined = Program()
+    combined.native_resources = frozenset(native_resources)
+    if combined.native_resources.intersection(symbols):
+        raise CompileError(Token(entry,1,1), "native resource conflicts with source declaration")
     combined.module_names = sorted(loaded)
     combined.source_paths = [root.joinpath(*name.split(".")).with_suffix(".liza").resolve() for name in loaded]
     combined.declarations = []
@@ -112,6 +115,10 @@ def load_program(source, project_root=None, *, native_namespaces=()):
             raise CompileError(token,f'unknown or unimported declaration {name!r}')
 
         def type_name(t, token, exported=False, allow_capacity=False):
+            if module+'.'+t in combined.native_resources:
+                return module+'.'+t
+            if t in combined.native_resources and t.rsplit('.',1)[0] in imports:
+                return t
             if t in parameters:
                 if parameters[t].kind == "u32" and not allow_capacity:
                     raise CompileError(token,"capacity parameter is not a type")
@@ -165,6 +172,9 @@ def load_program(source, project_root=None, *, native_namespaces=()):
             node.args=[expression(a) for a in node.args]
             if node.kind=='call':
                 name=node.token.text
+                owner_module = (native_owners or {}).get(name.split('.')[0])
+                if owner_module and owner_module != module:
+                    raise CompileError(node.token, 'private native operation')
                 if name.split('.')[0] in reserved:
                     node.type_args=[type_name(t,node.token,allow_capacity=True) for t in node.type_args]
                     return node

@@ -1,0 +1,58 @@
+// LUI v1. Window is an opaque linear resource supplied by the build driver.
+pub struct ControlId { pub value:u32 }
+pub struct Rect { pub x:u32; pub y:u32; pub width:u32; pub height:u32 }
+pub enum Error { Invalid; Duplicate; Missing; Full; Closed; Backend }
+pub enum Status { Done; Failed(Error) }
+pub enum Event { Click(ControlId); Close; Failed(Error) }
+
+fn status(code:u32)->Status {
+    if code==0 {return Status.Done}
+    if code==1 {return Status.Failed(Error.Invalid)}
+    if code==2 {return Status.Failed(Error.Duplicate)}
+    if code==3 {return Status.Failed(Error.Missing)}
+    if code==4 {return Status.Failed(Error.Full)}
+    if code==5 {return Status.Failed(Error.Closed)}
+    return Status.Failed(Error.Backend)
+}
+fn valid(text:View<u8>)->bool {
+    if text.len>4096 {return false}
+    match utf8.validate(text) {Err(e)=>{return false} Ok(n)=>{}}
+    var i:u32=0
+    while i<text.len {
+        if text[i]==0 {return false}
+        i=i+1
+    }
+    return true
+}
+pub fn window(title:View<u8>,width:u32,height:u32)->Result<Window,Error>:io,alloc {
+    if !valid(title)||width<160||height<100||width>8192||height>8192 {
+        return Err(Error.Invalid)
+    }
+    w=luihost.open(title,width,height)
+    if luihost.ready(w)==0 {
+        released=luihost.destroy(move w)
+        return Err(Error.Backend)
+    }
+    return Ok(move w)
+}
+pub fn button(w:Window,id:ControlId,text:View<u8>,r:Rect)->Status:io,alloc {
+    if !valid(text) {return Status.Failed(Error.Invalid)}
+    return status(luihost.add(w,1,id.value,text,r.x,r.y,r.width,r.height))
+}
+pub fn label(w:Window,id:ControlId,text:View<u8>,r:Rect)->Status:io,alloc {
+    if !valid(text) {return Status.Failed(Error.Invalid)}
+    return status(luihost.add(w,2,id.value,text,r.x,r.y,r.width,r.height))
+}
+pub fn set_text(w:Window,id:ControlId,text:View<u8>)->Status:io,alloc {
+    if !valid(text) {return Status.Failed(Error.Invalid)}
+    return status(luihost.update(w,id.value,text))
+}
+pub fn next_event(w:Window)->Event:io,alloc {
+    code=luihost.wait(w)
+    if code==0 {return Event.Close}
+    if code>65535 {return Event.Failed(Error.Backend)}
+    return Event.Click(ControlId(code))
+}
+pub fn destroy(w:Window)->Status:io,alloc {
+    return status(luihost.destroy(move w))
+}

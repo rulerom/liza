@@ -162,6 +162,7 @@ nav:
       - Изолированные исполнители: scoped-workers.md
       - Scoped-канал u32: scoped-channels.md
   - Приложения:
+      - LUI — окно и события: lui.md
       - Разбор программы Vec: bounded-vec-walkthrough.md
       - CLI-приложение liza-text: cli.md
       - Сервер сообщений TCP: message-server.md
