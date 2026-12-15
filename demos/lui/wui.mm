@@ -14,6 +14,9 @@
 
 extern "C" {
 size_t lui_model_size();
+uint32_t lui_model_resize(void *, uint32_t, uint32_t);
+uint32_t lui_model_place(void *, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t,
+                         uint32_t, uint32_t, uint32_t, const char *, uint32_t);
 uint32_t lui_model_read(const void *, uint32_t, void *);
 uint32_t lui_model_key(void *, uint32_t, uint32_t, const char *, uint32_t);
 void lui_model_init(void *, uint32_t, uint32_t);
@@ -155,7 +158,7 @@ extern "C" uint32_t lui_text(wui::graphic *g, uint32_t x, uint32_t y, uint32_t w
     } catch (...) { return backend; }
 }
 
-extern "C" Window *lui_open(const char *title, uint32_t len, uint32_t width, uint32_t height) noexcept {
+extern "C" Window *lui_open(const char *title, uint32_t len, uint32_t width, uint32_t height, uint32_t resizable) noexcept {
     @autoreleasepool {
         if (![NSThread isMainThread] || active) return nullptr;
         try {
@@ -187,10 +190,28 @@ extern "C" Window *lui_open(const char *title, uint32_t len, uint32_t width, uin
                     default: break;
                 }
             }, wui::event_type::mouse);
+            auto style = wui::window_style::dialog;
+            if (resizable) {
+                style = style | wui::window_style::resizable;
+                std::weak_ptr<Canvas> weak = canvas;
+                w->frame->subscribe([surface,weak](const wui::event &event) {
+                    const auto &e = event.internal_event_;
+                    if (surface->closing || e.type != wui::internal_event_type::size_changed) return;
+                    if (e.x == surface->bounds.right && e.y == surface->bounds.bottom) return;
+                    if (lui_model_resize(surface->model.get(), e.x, e.y)) return;
+                    surface->bounds = {0,0,e.x,e.y};
+                    if (auto panel = weak.lock()) panel->set_position({0,30,e.x,e.y});
+                    surface->dispatch(65536);
+                }, wui::event_type::internal);
+            }
             if (!w->frame->init(bytes(title, len), {-1,-1,int(width),int(height)},
-                                wui::window_style::dialog,
+                                style,
                                 [surface] { surface->closing = true; })) return nullptr;
             NSWindow *native = (__bridge NSWindow *)w->frame->context().native_window;
+            if (resizable) {
+                w->frame->set_min_size(width,height);
+                native.maxSize = NSMakeSize(8192,8192);
+            }
             w->observer = [NSNotificationCenter.defaultCenter
                 addObserverForName:NSWindowDidResignKeyNotification object:native queue:nil
                 usingBlock:^(NSNotification *) { surface->pointer(3,0,0); }];
@@ -211,6 +232,20 @@ extern "C" uint32_t lui_add(Window *w, uint32_t kind, uint32_t id, const char *p
         if (!lui_ready(w) || w->surface->closing) return closed;
         auto result = lui_model_store(w->surface->model.get(),kind,id,x,y,width,height,p,n);
         if (result) return result;
+        try {
+            w->frame->redraw(w->surface->bounds);
+            return 0;
+        } catch (...) { return backend; }
+    }
+}
+
+extern "C" uint32_t lui_place(Window *w, uint32_t kind, uint32_t id, uint32_t parent,
+                              uint32_t width, uint32_t height, uint32_t pad, uint32_t gap,
+                              uint32_t align, const char *p, uint32_t n) noexcept {
+    @autoreleasepool {
+        if (!lui_ready(w) || w->surface->closing) return closed;
+        auto code = lui_model_place(w->surface->model.get(),kind,id,parent,width,height,pad,gap,align,p,n);
+        if (code) return code;
         try {
             w->frame->redraw(w->surface->bounds);
             return 0;

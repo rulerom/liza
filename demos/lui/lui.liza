@@ -27,10 +27,16 @@ fn valid(text:View<u8>)->bool {
     return true
 }
 pub fn window(title:View<u8>,width:u32,height:u32)->Result<Window,Error>:io,alloc {
+    return create(title,width,height,0)
+}
+pub fn resizable_window(title:View<u8>,width:u32,height:u32)->Result<Window,Error>:io,alloc {
+    return create(title,width,height,1)
+}
+fn create(title:View<u8>,width:u32,height:u32,resizable:u32)->Result<Window,Error>:io,alloc {
     if !valid(title)||width<160||height<100||width>8192||height>8192 {
         return Err(Error.Invalid)
     }
-    w=luihost.open(title,width,height)
+    w=luihost.open(title,width,height,resizable)
     if luihost.ready(w)==0 {
         released=luihost.destroy(move w)
         return Err(Error.Backend)
@@ -93,10 +99,180 @@ pub fn destroy(w:Window)->Status:io,alloc {
     return status(luihost.destroy(move w))
 }
 
+// A zero extent shares the remaining space. Group(0) denotes the client area.
+pub struct Group {pub value:u32}
+pub struct Size {pub width:u32;pub height:u32}
+pub enum Align {Start;Center;End}
+pub struct Style {pub padding:u32;pub spacing:u32;pub align:Align}
+
+fn alignment(a:Align)->u32 {
+    match a {Align.Start=>{return 0} Align.Center=>{return 1} Align.End=>{return 2}}
+}
+pub fn row(w:Window,id:Group,parent:Group,size:Size,s:Style)->Status:io,alloc {
+    return status(luihost.place(w,6,id.value,parent.value,size.width,size.height,s.padding,s.spacing,alignment(s.align),b""))
+}
+pub fn column(w:Window,id:Group,parent:Group,size:Size,s:Style)->Status:io,alloc {
+    return status(luihost.place(w,7,id.value,parent.value,size.width,size.height,s.padding,s.spacing,alignment(s.align),b""))
+}
+pub fn button_in(w:Window,id:ControlId,text:View<u8>,parent:Group,size:Size)->Status:io,alloc {
+    if !valid(text) {return Status.Failed(Error.Invalid)}
+    return status(luihost.place(w,1,id.value,parent.value,size.width,size.height,0,0,0,text))
+}
+pub fn label_in(w:Window,id:ControlId,text:View<u8>,parent:Group,size:Size)->Status:io,alloc {
+    if !valid(text) {return Status.Failed(Error.Invalid)}
+    return status(luihost.place(w,2,id.value,parent.value,size.width,size.height,0,0,0,text))
+}
+pub fn input_in(w:Window,id:ControlId,text:View<u8>,parent:Group,size:Size)->Status:io,alloc {
+    if !valid(text) {return Status.Failed(Error.Invalid)}
+    return status(luihost.place(w,3,id.value,parent.value,size.width,size.height,0,0,0,text))
+}
+
+// Only geometry is staged. A rejected insertion never moves existing controls.
+struct Node {
+    kind:u32;id:u32;parent:u32;slot:u32
+    width:u32;height:u32;padding:u32;spacing:u32;align:u32
+}
+struct Layout {count:u32;groups:u32;nodes:[Node;48];rects:[Rect;48]}
+
+fn arrange_group(borrow mut tree:Layout,index:u32)->bool {
+    group=tree.nodes[index]
+    r=tree.rects[index]
+    pad=group.padding
+    if r.width<=pad*2||r.height<=pad*2 {return false}
+    horizontal=group.kind==6
+    var space=r.height-pad*2
+    var across=r.width-pad*2
+    if horizontal {space=r.width-pad*2;across=r.height-pad*2}
+    var flexible:u32=0
+    var used:u32=0
+    var gap:u32=0
+    var i=index+1
+    while i<tree.count {
+        child=tree.nodes[i]
+        if child.parent==group.id {
+            var extent=child.height
+            if horizontal {extent=child.width}
+            if extent==0 {flexible=flexible+1}
+            used=used+gap+extent
+            gap=group.spacing
+        }
+        i=i+1
+    }
+    if used>space {return false}
+    var share:u32=0
+    var extra:u32=0
+    if flexible>0 {
+        share=(space-used)/flexible
+        extra=(space-used)%flexible
+        if share==0 {return false}
+    }
+    var cursor:u32=0
+    i=index+1
+    while i<tree.count {
+        child=tree.nodes[i]
+        if child.parent==group.id {
+            var length=child.height
+            var cross=child.width
+            if horizontal {length=child.width;cross=child.height}
+            if length==0 {
+                length=share
+                if extra>0 {length=length+1;extra=extra-1}
+            }
+            if cross==0 {cross=across}
+            if cross>across {return false}
+            var offset:u32=0
+            if group.align==1 {offset=(across-cross)/2}
+            if group.align==2 {offset=across-cross}
+            var box=Rect(r.x+pad+offset,r.y+pad+cursor,cross,length)
+            if horizontal {box=Rect(r.x+pad+cursor,r.y+pad+offset,length,cross)}
+            if child.kind==3&&(box.width<32||box.height<24) {return false}
+            tree.rects[i]=box
+            cursor=cursor+length+group.spacing
+        }
+        i=i+1
+    }
+    return true
+}
+
+fn arrange(borrow mut tree:Layout,width:u32,height:u32)->bool {
+    if tree.count==0 {return true}
+    tree.rects[0]=Rect(0,30,width,height-30)
+    var i:u32=0
+    while i<tree.count {
+        if tree.nodes[i].kind>=6 {
+            if !arrange_group(borrow mut tree,i) {return false}
+        }
+        i=i+1
+    }
+    return true
+}
+
+fn apply_layout(borrow mut m:Model)->u32 {
+    var i:u32=0
+    while i<m.tree.count {
+        node=m.tree.nodes[i]
+        if node.kind<6 {m.items[node.slot]=Item(node.kind,node.id,m.tree.rects[i])}
+        i=i+1
+    }
+    m.hover=0
+    m.pressed=0
+    m.dragging=false
+    return 0
+}
+
+fn resize(borrow mut m:Model,width:u32,height:u32)->u32 {
+    if width<m.min_width||height<m.min_height||width>8192||height>8192 {return 1}
+    if width==m.width&&height==m.height {return 0}
+    var tree=m.tree
+    if !arrange(borrow mut tree,width,height) {return 1}
+    m.tree=tree
+    m.width=width
+    m.height=height
+    return apply_layout(borrow mut m)
+}
+
+fn place(borrow mut m:Model,kind:u32,id:u32,parent:u32,width:u32,height:u32,pad:u32,gap:u32,align:u32,text:View<u8>)->u32 {
+    if id==0||id>65535||width>8192||height>8192||pad>8192||gap>8192 {return 1}
+    group=kind==6||kind==7
+    if parent==0&&(!group||width!=0||height!=0) {return 1}
+    var tree=m.tree
+    var found=false
+    var i:u32=0
+    while i<tree.count {
+        node=tree.nodes[i]
+        if node.kind>=6 {
+            if group&&node.id==id {return 2}
+            if node.id==parent {found=true}
+        }
+        i=i+1
+    }
+    if parent==0&&tree.count!=0 {return 2}
+    if parent!=0&&!found {return 3}
+    if tree.count==48||group&&tree.groups==16 {return 4}
+    if group {tree.groups=tree.groups+1}
+    slot=m.count
+    index=tree.count
+    tree.nodes[index]=Node(kind,id,parent,slot,width,height,pad,gap,align)
+    tree.count=index+1
+    // Also check the minimum when adding controls to an enlarged window.
+    if !arrange(borrow mut tree,m.min_width,m.min_height) {return 1}
+    if m.width!=m.min_width||m.height!=m.min_height {
+        if !arrange(borrow mut tree,m.width,m.height) {return 1}
+    }
+    if !group {
+        r=tree.rects[index]
+        code=store(borrow mut m,kind,id,r.x,r.y,r.width,r.height,text)
+        if code!=0 {return code}
+    }
+    m.tree=tree
+    return apply_layout(borrow mut m)
+}
+
 // Private Liza state. The host owns zeroed storage for the lifetime of Window.
 // Keep text separate so pointer movement never reads the captions.
 struct Item {kind:u32;id:u32;bounds:Rect}
 struct Model {
+    tree:Layout;min_width:u32;min_height:u32
     width:u32;height:u32;count:u32
     hover:u32;pressed:u32
     focus:u32;cursor:u32;anchor:u32;submit:u32;dragging:bool
@@ -106,6 +282,8 @@ struct Model {
 fn initialize(borrow mut m:Model,width:u32,height:u32)->u32 {
     m.width=width
     m.height=height
+    m.min_width=width
+    m.min_height=height
     return 0
 }
 
