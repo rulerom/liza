@@ -1,0 +1,211 @@
+import httpws.bytes
+fn retry(e:ReactorError)->bool {
+    match e {ReactorError.Interrupted=>{return true} ReactorError.WouldBlock=>{return true}
+    ReactorError.AddressInUse=>{return false} ReactorError.PermissionDenied=>{return false}
+    ReactorError.Disconnected=>{return false} ReactorError.InvalidRange=>{return false}
+    ReactorError.Other=>{return false} ReactorError.InvalidCapacity=>{return false}
+    ReactorError.Full=>{return false} ReactorError.InvalidConnection=>{return false}
+    ReactorError.Exhausted=>{return false} ReactorError.OutOfMemory=>{return false}}
+}
+fn state_number(state:TlsState)->u32 {
+    match state {TlsState.Handshake=>{return 0} TlsState.Open=>{return 1} TlsState.Closing=>{return 2} TlsState.Done=>{return 3} TlsState.Dead=>{return 4} TlsState.Unavailable=>{return 5}}
+}
+
+// One request per connection. Never interpret a URL as a file name.
+fn page()->Result<httpws.bytes.Wire,u32>:io {
+    var response=httpws.bytes.empty()
+    header=b"HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nConnection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\n\r\n"
+    if !httpws.bytes.append(borrow mut response,header) {return Err(1)}
+    match file.open("index.html") {
+        Err(e)=>{return Err(1)}
+        Ok(f)=>{
+            var valid=true
+            while true {
+                match file.read_chunk(f) {
+                    Err(e)=>{valid=false;break}
+                    Ok(chunk)=>{
+                        if chunk.eof {break}
+                        bytes=chunk.data
+                        if !httpws.bytes.append(borrow mut response,view bytes[0..chunk.len]) {valid=false;break}
+                    }
+                }
+            }
+            closed=file.close(move f)
+            if !valid||response.len==header.len {return Err(1)}
+            return Ok(response)
+        }
+    }
+}
+fn exchange(session:tls.Session,r:net.Reactor,id:net.Connection,storage:memory.Buffer<u8>,page_data:View<u8>,deadline:u64)->net.Reactor:io,alloc {
+    var input=move storage
+    var failure:Option<TlsError> =None
+    var state:u32=0;var done=false
+    var incoming:u32=0;var fed:u32=0;var outgoing:u32=0;var sent:u32=0
+    var tcp_eof=false;var write_blocked=false;var plaintext_blocked=false;var work_since_poll:u32=0
+    var request=httpws.bytes.empty()
+    var replying=false;var offset:u32=0
+    var response=b"HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
+    while !done {
+        var now:u64=0
+        match net.monotonic_ms() {Err(e)=>{break} Ok(n)=>{now=n}}
+        if now>=deadline {break}
+        var progress=false
+        if state==0 {
+            match tls.handshake(session,now) {
+                Err(e)=>{break}
+                Ok(step)=>{state=state_number(step.state);progress=state!=0}
+            }
+        } else if state==1 {
+            if !replying {
+                (next,result)=tls.read(session,move input,8192,4096,now);input=move next
+                match result {
+                    Err(e)=>{break}
+                    Ok(step)=>{
+                        if state_number(step.state)!=1 {break}
+                        if step.count!=0 {
+                            progress=true
+                            bytes=memory.view(input)
+                            var i:u32=0
+                            while i<step.count {
+                                b=bytes[8192+i];i=i+1
+                                added=httpws.bytes.put(borrow mut request,b)
+                                n=request.len
+                                if n>=4&&b==10&&request.data[n-2]==13&&request.data[n-3]==10&&request.data[n-4]==13 {
+                                    line=request.data
+                                    if httpws.bytes.equal(view line[0..n],0,16,b"GET / HTTP/1.1\r\n",false) {response=page_data}
+                                    replying=true;break
+                                }
+                                if n==8192 {
+                                    response=b"HTTP/1.1 431 Request Header Fields Too Large\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
+                                    replying=true;break
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if !plaintext_blocked {
+                var amount=response.len-offset
+                if amount>4096 {amount=4096}
+                match tls.write(session,response,offset,amount,now) {
+                    Err(e)=>{break}
+                    Ok(step)=>{
+                        if step.count==0&&(step.wants&2)!=0 {plaintext_blocked=true}
+                        if step.count!=0 {progress=true;offset=offset+step.count}
+                        if offset==response.len {state=2}
+                    }
+                }
+            }
+        }
+        if state==2 {
+            match tls.shutdown(session,now) {
+                Err(e)=>{break}
+                Ok(step)=>{state=state_number(step.state);if state!=2 {progress=true}}
+            }
+        }
+        // Feed retained TCP input, including partial BIO acceptance.
+        if fed<incoming {
+            {data=memory.view(input);match tls.feed(session,data,fed,incoming-fed,now) {
+                Err(e)=>{failure=Some(e)} Ok(step)=>{fed=fed+step.count;if step.count!=0 {progress=true}}
+            }}
+            match failure {Some(e)=>{break} None=>{}}
+        }
+        if outgoing==0 {
+            (next,result)=tls.drain(session,move input,4096,4096,now);input=move next
+            match result {Err(e)=>{failure=Some(e);break} Ok(step)=>{outgoing=step.count;sent=0;if outgoing!=0 {plaintext_blocked=false;progress=true}}}
+        }
+        if outgoing!=0 && !write_blocked {
+            {data=memory.view(input);match net.reactor_write(r,id,data,4096+sent,outgoing-sent) {
+                Err(e)=>{if !retry(e) {failure=Some(TlsError.Transport(e))} else {write_blocked=true}}
+                Ok(n)=>{if n==0 {failure=Some(TlsError.Transport(ReactorError.Disconnected))} else {sent=sent+n;progress=true;if sent==outgoing {outgoing=0;sent=0}}}
+            }}
+            match failure {Some(e)=>{break} None=>{}}
+        }
+        // Done alone is insufficient: drain once more after the final TCP write.
+        if state==3 && outgoing==0 {
+            (next,result)=tls.drain(session,move input,4096,4096,now);input=move next
+            match result {Err(e)=>{failure=Some(e);break} Ok(step)=>{outgoing=step.count;sent=0;if outgoing==0 {done=true;break};progress=true}}
+        }
+        if fed==incoming && !tcp_eof && state!=3 {
+            (next,result)=net.reactor_read(r,id,move input,0,4096);input=move next
+            match result {
+                Err(e)=>{if !retry(e) {failure=Some(TlsError.Transport(e));break}}
+                Ok(n)=>{incoming=n;fed=0;if n!=0 {progress=true} else {tcp_eof=true;progress=true;match tls.eof(session,now) {Err(e)=>{failure=Some(e);break} Ok(step)=>{}}}}
+            }
+        }
+        // Input progress is independent of TCP write permission. A blocked
+        // writer must observe readiness before retrying, even during parsing.
+        if progress && write_blocked {work_since_poll=work_since_poll+1}
+        if !progress || (write_blocked && work_since_poll>=256) {
+            work_since_poll=0
+            var interest:u32=0
+            if fed==incoming && !tcp_eof && state!=3 {interest=1}
+            if outgoing!=0 {interest=interest|2}
+            match net.reactor_interest(r,id,interest) {Err(e)=>{failure=Some(TlsError.Transport(e));break} Ok(n)=>{}}
+            var wait_ms:u32=0;if !progress {wait_ms=u32(deadline-now)}
+            match net.reactor_poll(r,wait_ms) {Err(e)=>{if !retry(e) {failure=Some(TlsError.Transport(e));break}} Ok(n)=>{}}
+            if write_blocked {match net.reactor_ready(r,id) {Err(e)=>{failure=Some(TlsError.Transport(e));break} Ok(flags)=>{if (flags&6)!=0 {write_blocked=false}}}}
+        }
+    }
+    released=memory.release(move input)
+    destroyed=tls.destroy(move session)
+    return move r
+}
+fn serve(owner:net.Reactor,body:View<u8>)->u32:io,alloc {
+    var r=move owner
+    var status:u32=0
+    while true {
+        match net.reactor_poll(r,1000) {Err(e)=>{if !retry(e) {status=3;break}} Ok(n)=>{}}
+        match net.reactor_accept(r) {
+            Err(e)=>{if !retry(e) {status=3;break}}
+            Ok(id)=>{
+                match net.monotonic_ms() {
+                    Err(e)=>{status=3}
+                    Ok(now)=>{
+                        match tls.server(b"fullchain.pem",b"privkey.pem",tls.managed_bytes(),now,now+5000) {
+                            Err(e)=>{log=console.errln("Cannot load fullchain.pem and privkey.pem");status=2}
+                            Ok(session)=>{
+                                match memory.create(16384) {
+                                    Err(e)=>{d=tls.destroy(move session);status=3}
+                                    Ok(region)=>{
+                                        match memory.alloc<u8>(region,12288,0) {
+                                            Err(e)=>{d=tls.destroy(move session);status=3}
+                                            Ok(buffer)=>{r=exchange(move session,move r,id,move buffer,body,now+5000)}
+                                        }
+                                        freed=memory.close(move region)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                disconnected=net.reactor_disconnect(r,id)
+                if status!=0 {break}
+            }
+        }
+    }
+    closed=net.reactor_close(move r)
+    return status
+}
+fn main()->u32:io,alloc {
+    var address=net.ipv4(127,0,0,1,18443)
+    if cli.count()!=1 {
+        if cli.count()!=2 {return 2}
+        match cli.arg(1) {None=>{return 2} Some(arg)=>{
+            if !cli.equals(arg,"--public") {return 2}
+            address=net.ipv4(0,0,0,0,18443)
+        }}
+    }
+    match page() {
+        Err(e)=>{log=console.errln("Missing, empty or oversized index.html");return 2}
+        Ok(content)=>{
+            match tls.server(b"fullchain.pem",b"privkey.pem",tls.managed_bytes(),0,5000) {
+                Err(e)=>{log=console.errln("Check fullchain.pem and privkey.pem");return 2}
+                Ok(probe)=>{destroyed=tls.destroy(move probe)}
+            }
+            match net.reactor_create_at(address,1) {
+                Err(e)=>{log=console.errln("Cannot listen on TCP 18443");return 3}
+                Ok(r)=>{bytes=content.data;return serve(move r,view bytes[0..content.len])}
+            }
+        }
+    }
+}

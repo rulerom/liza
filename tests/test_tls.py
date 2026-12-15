@@ -9,6 +9,7 @@ import sys
 import ssl
 import subprocess
 import threading
+import time
 import unittest
 from unittest.mock import patch
 
@@ -80,6 +81,45 @@ class TlsOwnership(unittest.TestCase):
 @unittest.skipUnless(os.environ.get('LIZA_TEST_TLS') == '1', 'Optional TLS: set LIZA_TEST_TLS=1')
 class TlsClients(unittest.TestCase):
     command = classmethod(fixture_command)
+
+    def test_camera_https(self):
+        work = self.root / 'camera'
+        work.mkdir()
+        page = (ROOT / 'demos/camera/index.html').read_bytes()
+        (work / 'index.html').write_bytes(page)
+        shutil.copy(self.root / 'server.pem', work / 'fullchain.pem')
+        context = ssl.create_default_context(cafile=str(self.root / 'ca.pem'))
+
+        def request(parts, host='localhost'):
+            with socket.create_connection(('127.0.0.1', 18443), timeout=7) as tcp:
+                with context.wrap_socket(tcp, server_hostname=host) as client:
+                    for part in parts:
+                        client.sendall(part)
+                    return b''.join(iter(lambda: client.recv(4096), b''))
+
+        for opt in ('0', '2'):
+            exe = build(ROOT / 'examples/apps/camera_https.liza', work, opt, ROOT / 'examples')
+            shutil.copy(self.root / 'other.key', work / 'privkey.pem')
+            self.assertEqual(subprocess.run([exe], cwd=work, timeout=5).returncode, 2)
+            shutil.copy(self.root / 'server.key', work / 'privkey.pem')
+            with subprocess.Popen([exe], cwd=work) as server:
+                try:
+                    for _ in range(100):
+                        self.assertIsNone(server.poll())
+                        try:
+                            with socket.create_connection(('127.0.0.1', 18443), timeout=1):
+                                break
+                        except ConnectionRefusedError:
+                            time.sleep(.025)
+                    with self.assertRaises(ssl.SSLCertVerificationError):
+                        request([], 'invalid.example')
+                    response = request([b'GET / HTTP/1.1\r\nHost: localhost\r\n', b'\r\n'])
+                    self.assertTrue(response.startswith(b'HTTP/1.1 200 '))
+                    self.assertEqual(response.split(b'\r\n\r\n', 1)[1], page)
+                    self.assertTrue(request([b'GET /privkey.pem HTTP/1.1\r\n\r\n']).startswith(b'HTTP/1.1 404 '))
+                    self.assertTrue(request([b'x' * 8192]).startswith(b'HTTP/1.1 431 '))
+                finally:
+                    server.terminate()
 
     @classmethod
     def setUpClass(cls):

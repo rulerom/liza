@@ -1,0 +1,25 @@
+# MediaMTX v1.22.1. Run from the same directory as camera_https.
+rtsp: false
+rtmp: false
+hls: false
+srt: false
+moq: false
+webrtc: true
+webrtcAddress: 127.0.0.1:8889
+webrtcEncryption: true
+webrtcServerCert: fullchain.pem
+webrtcServerKey: privkey.pem
+webrtcAllowOrigins: ["https://localhost:18443"]
+webrtcLocalUDPAddress: 127.0.0.1:8189
+webrtcIPsFromInterfaces: false
+webrtcAdditionalHosts: ["127.0.0.1"]
+authInternalUsers:
+  - user: any
+    permissions:
+      - action: read
+        path: camera
+paths:
+  camera:
+    source: rtsp://127.0.0.1:18554/live
+    rtspTransport: tcp
+    sourceOnDemand: true
