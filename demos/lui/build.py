@@ -17,7 +17,10 @@ W, U, V = 'lui.Window', 'u32', 'View<u8>'
 G = 'lui.Graphic'
 ABI = {
     'fill': (U, [G, U, U, U, U, U, U]),
-    'text': (U, [G, U, U, U, U, U, U, U, V]),
+    'text': (U, [G, U, U, U, U, U, U, U, U, V]),
+    'measure': (U, [V]),
+    'clipboard': (U, [V]),
+    'read': (U, [W, U, 'lui.Value']),
     'open': (W, [V, U, U]),
     'ready': (U, [W]),
     'add': (U, [W, U, U, V, U, U, U, U]),
@@ -25,7 +28,8 @@ ABI = {
     'wait': (U, [W]),
     'destroy': (U, [W]),
 }
-BORROW = {'lui.button', 'lui.label', 'lui.set_text', 'lui.next_event'}
+BORROW = {'lui.input', 'lui.read_text', 'lui.default_button', 'lui.draw_input',
+          'lui.button', 'lui.label', 'lui.set_text', 'lui.next_event'}
 
 
 def binding(fn, lines):
@@ -34,7 +38,7 @@ def binding(fn, lines):
         return False
     op = name.split('.')[1]
     result, args = ABI[op]
-    types = {W: 'ptr', G: 'ptr', U: 'i32', V: '{ ptr, i32 }'}
+    types = {'lui.Value': 'ptr', W: 'ptr', G: 'ptr', U: 'i32', V: '{ ptr, i32 }'}
     params, native, call, unpack = [], [], [], []
     for i, t in enumerate(args):
         arg = f'{types[t]} %a{i}'
@@ -62,6 +66,8 @@ def check_callbacks(module):
     expected = {
         'lui.initialize': [model, scalar, scalar],
         'lui.store': [model] + [scalar]*6 + [(V, 'value')],
+        'lui.read': [('lui.Model', 'readonly'), scalar, ('lui.Value', 'mutable')],
+        'lui.key': [model, scalar, scalar, (V, 'value')],
         'lui.pointer': [model, scalar, scalar, scalar],
         'lui.paint': [('lui.Model', 'readonly'), (G, 'borrow')],
     }
@@ -83,7 +89,8 @@ def compile_app(source=HERE/'counter.liza'):
     signatures = [
         Function(Token('luihost.'+op, 1, 1),
                  [(Token(f'p{i}', 1, 1), t) for i, t in enumerate(args)],
-                 [], ret, 'io,alloc', borrowed_params=[] if op in ('open', 'destroy') else [0])
+                 [], ret, 'io,alloc', borrowed_params=[0] if args[0] in (W, G) and op != 'destroy' else [],
+                 mutable_params=[2] if op == 'read' else [])
         for op, (ret, args) in ABI.items()]
     module = lower(program, native_signatures=signatures)
     check_callbacks(module)
@@ -101,7 +108,9 @@ def build(wui, library, output, opt, source, smoke=False):
         (tmp/'assets.h').write_text('\n'.join(assets), encoding='utf-8')
         ir = tmp/'app.ll'
         ir.write_text(code)
-        host = HERE/('smoke.mm' if smoke else 'wui.mm')
+        host = HERE/'wui.mm'
+        if smoke:
+            host = HERE/('input_smoke.mm' if source.name == 'form.liza' else 'smoke.mm')
         subprocess.run(['clang++', '-std=c++17', '-fobjc-arc', '-O'+opt,
                         '-I'+str(wui/'include'), '-I'+str(tmp), '-c', host,
                         '-o', tmp/'host.o'], check=True)

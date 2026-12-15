@@ -1,0 +1,127 @@
+// Drive the same form as a user. Capture the host's drawing arguments and
+// isolate clipboard writes so the test cannot change the system pasteboard.
+#define lui_wait host_wait
+#define lui_text host_text
+#define lui_clipboard host_clipboard
+#include "wui.mm"
+#undef lui_wait
+#undef lui_text
+#undef lui_clipboard
+#include <cassert>
+#include <cstdio>
+
+static std::string input, preview, copied;
+static uint32_t shift_x;
+
+extern "C" uint32_t lui_clipboard(const char *p, uint32_t n) {
+    copied.assign(p,n);
+    return 0;
+}
+extern "C" uint32_t lui_text(wui::graphic *g, uint32_t x, uint32_t y, uint32_t width,
+                             uint32_t height, uint32_t ink, uint32_t size, uint32_t center,
+                             uint32_t offset, const char *p, uint32_t n) {
+    if (y == 98) { input.assign(p,n); shift_x=offset; }
+    if (y == 232) preview.assign(p,n);
+    return host_text(g,x,y,width,height,ink,size,center,offset,p,n);
+}
+
+static void draw(NSView *view) {
+    input.clear();
+    preview.clear();
+    NSBitmapImageRep *rep = [view bitmapImageRepForCachingDisplayInRect:view.bounds];
+    [view cacheDisplayInRect:view.bounds toBitmapImageRep:rep];
+}
+
+static NSEvent *key(NSView *view, unsigned short code, NSString *chars, NSUInteger flags=0) {
+    return [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:flags
+        timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:view.window.windowNumber
+        context:nil characters:chars charactersIgnoringModifiers:chars isARepeat:NO keyCode:code];
+}
+static void insert(NSView *view, NSString *s) {
+    [(id<NSTextInputClient>)view insertText:s replacementRange:NSMakeRange(NSNotFound,0)];
+}
+
+extern "C" uint32_t lui_wait(Window *w) noexcept {
+    @autoreleasepool {
+        static int step = 0;
+        NSView *view = (__bridge NSView *)w->frame->context().native_view;
+        Surface &surface = *w->surface;
+        if (step++ == 0) {
+            insert(view,@"AЯ🙂B");
+            [view keyDown:key(view,123,@"\uf702")];
+            [view keyDown:key(view,51,@"\x7f")];
+            draw(view);
+            assert(input == "AЯB");
+            [view keyDown:key(view,123,@"\uf702",NSEventModifierFlagShift)];
+            [view keyDown:key(view,8,@"c",NSEventModifierFlagCommand)];
+            assert(copied == "Я");
+            [view keyDown:key(view,7,@"x",NSEventModifierFlagCommand)];
+            draw(view);
+            assert(input == "AB");
+            insert(view,@"🙂");
+            surface.key(5);
+            surface.key(2);
+            draw(view);
+            assert(input == "🙂B");
+            [view keyDown:key(view,0,@"a",NSEventModifierFlagCommand)];
+            surface.paste(@"Привет");
+            surface.paste(@"abc\ndef");
+            surface.key(0,false,"\xff",1);
+            surface.key(0,false,"a\nb",3);
+            draw(view);
+            assert(input == "Привет");
+            assert(lui_update(w,2,"\n",1)==1);
+            std::string large(4095,'x');
+            assert(!lui_update(w,2,large.data(),large.size()));
+            insert(view,@"🙂");
+            draw(view);
+            assert(input == large && shift_x>0);
+            insert(view,@"!");
+            insert(view,@"?");
+            draw(view);
+            assert(input == large+"!");
+            assert(!lui_update(w,2,"end",3));
+            surface.pointer(1,30,110);
+            surface.pointer(2,30,110);
+            assert(!surface.pending);
+            insert(view,@"Я");
+            draw(view);
+            assert(input == "Яend");
+            surface.pointer(1,30,110);
+            surface.pointer(0,420,110);
+            surface.pointer(2,420,110);
+            [view keyDown:key(view,8,@"c",NSEventModifierFlagCommand)];
+            assert(copied=="Яend");
+            assert(!lui_add(w,3,6,"second",6,28,246,150,30));
+            [NSApp postEvent:key(view,48,@"\t") atStart:NO];
+            [NSApp postEvent:key(view,36,@"\r") atStart:NO];
+            return host_wait(w);
+        }
+        draw(view);
+        if (step == 2) {
+            assert(preview=="Яend");
+            insert(view,@"other");
+            draw(view);
+            assert(input=="Яend");
+            [NSApp postEvent:key(view,48,@"\t",NSEventModifierFlagShift) atStart:NO];
+            [NSApp postEvent:key(view,36,@"\r") atStart:NO];
+            return host_wait(w);
+        }
+        if (step == 3) {
+            insert(view,@"new");
+            draw(view);
+            assert(input=="new" && preview=="Яend");
+            surface.pointer(1,320,180);
+            surface.pointer(2,320,180);
+            assert(surface.pending==4);
+            return host_wait(w);
+        }
+        assert(step==4 && input.empty() && preview.empty());
+        insert(view,@"ready");
+        draw(view);
+        assert(input=="ready");
+        [view.window performClose:nil];
+        std::puts("LUI: UTF-8 edits, selection, bounds, focus, submit, clear");
+        return host_wait(w);
+    }
+}

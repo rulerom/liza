@@ -20,6 +20,9 @@ class LuiTests(unittest.TestCase):
         control = (['lui.Window', 'lui.ControlId', 'View<u8>', 'lui.Rect'], 'lui.Status', [0])
         expected = {
             'lui.window': (['View<u8>', 'u32', 'u32'], 'Result<lui.Window,lui.Error>', []),
+            'lui.input': control,
+            'lui.read_text': (control[0][:2], 'Result<lui.Value,lui.Error>', [0]),
+            'lui.default_button': (control[0][:2], 'lui.Status', [0]),
             'lui.button': control, 'lui.label': control,
             'lui.set_text': (control[0][:-1], 'lui.Status', [0]),
             'lui.next_event': (['lui.Window'], 'lui.Event', [0]),
@@ -28,6 +31,7 @@ class LuiTests(unittest.TestCase):
         for name, signature in expected.items():
             self.assertEqual(surface[name], signature)
         compile_app(HERE/'contract.liza')
+        compile_app(HERE/'form.liza')
 
     def test_graphic_and_model(self):
         module, ir = compile_app()
@@ -37,7 +41,7 @@ class LuiTests(unittest.TestCase):
         for name in ('hit', 'pointer'):
             body = ir.split('define i32 @liza_lui.' + name + '(', 1)[1].split('\n}', 1)[0]
             self.assertNotIn('memmove', body)
-            self.assertNotIn('lui.Caption', body)
+            self.assertNotIn('lui.Value', body)
 
     def test_driver_is_opt_in(self):
         with self.assertRaises(CompileError):
@@ -54,6 +58,7 @@ class LuiTests(unittest.TestCase):
                 ('a=copy w;return 0', 'cop'),
                 ('a=lui.destroy(move w);b=lui.destroy(move w);return 0', 'move'),
                 ('a=lui.destroy(move w);b=lui.next_event(w);return 0', 'move|available'),
+                ('a=lui.destroy(move w);b=lui.read_text(w,lui.ControlId(2));return 0', 'move|available'),
                 ('a=luihost.wait(w);return 0', 'private native'),
                 ('a=lui.set_text(w,1,b"x");return 0', 'ControlId'),
             ]:

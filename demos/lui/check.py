@@ -9,8 +9,8 @@ from build import HERE, build
 wui, library = map(Path, sys.argv[1:])
 with tempfile.TemporaryDirectory() as tmp:
     for opt in ('0', '2'):
-        for app in ('contract', 'counter'):
+        for app in ('contract', 'counter', 'form'):
             print(f'LUI {app} O{opt}', flush=True)
             exe = Path(tmp)/app
-            build(wui, library, exe, opt, HERE/(app+'.liza'), smoke=app == 'counter')
+            build(wui, library, exe, opt, HERE/(app+'.liza'), smoke=app != 'contract')
             subprocess.run([exe], check=True, timeout=15)

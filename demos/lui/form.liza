@@ -1,0 +1,53 @@
+import lui
+
+fn done(s:lui.Status)->bool {
+    match s {lui.Status.Done=>{return true} lui.Status.Failed(e)=>{return false}}
+}
+
+fn run(w:lui.Window)->u32:io,alloc {
+    var result:u32=0
+    while true {
+        match lui.next_event(w) {
+            lui.Event.Close=>{break}
+            lui.Event.Failed(e)=>{result=3;break}
+            lui.Event.Click(id)=>{
+                if id.value==3 {
+                    match lui.read_text(w,lui.ControlId(2)) {
+                        Err(e)=>{result=4;break}
+                        Ok(value)=>{
+                            data=value.bytes
+                            if !done(lui.set_text(w,lui.ControlId(5),view data[0..value.length])) {
+                                result=5;break
+                            }
+                        }
+                    }
+                }
+                if id.value==4 {
+                    if !done(lui.set_text(w,lui.ControlId(2),b"")) {result=6;break}
+                    if !done(lui.set_text(w,lui.ControlId(5),b"")) {result=7;break}
+                }
+            }
+        }
+    }
+    if !done(lui.destroy(move w)) {return 8}
+    return result
+}
+
+fn main()->u32:io,alloc {
+    match lui.window(b"Liza  /  Text input",460,304) {
+        Err(e)=>{return 1}
+        Ok(w)=>{
+            title=done(lui.label(w,lui.ControlId(1),b"Your message",lui.Rect(28,52,404,32)))
+            field=done(lui.input(w,lui.ControlId(2),b"",lui.Rect(28,98,404,44)))
+            show=done(lui.button(w,lui.ControlId(3),b"Show message",lui.Rect(28,162,262,42)))
+            clear=done(lui.button(w,lui.ControlId(4),b"Clear",lui.Rect(302,162,130,42)))
+            preview=done(lui.label(w,lui.ControlId(5),b"",lui.Rect(28,232,404,42)))
+            enter=done(lui.default_button(w,lui.ControlId(3)))
+            if !title||!field||!show||!clear||!preview||!enter {
+                closed=lui.destroy(move w)
+                return 2
+            }
+            return run(move w)
+        }
+    }
+}
