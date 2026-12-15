@@ -85,6 +85,41 @@ static int system_verify(X509_STORE_CTX *store,void *arg) {
     X509_STORE_CTX_set_error(store,ok?X509_V_OK:X509_V_ERR_CERT_REJECTED);return ok;
 }
 #endif
+static uint32_t attach_wire(liza_tls *t,int server,liza_tls **out) {
+    BIO *internal=NULL;
+    if(!BIO_new_bio_pair(&internal,LIZA_TLS_WIRE_CAP,&t->wire,LIZA_TLS_WIRE_CAP)) {
+        BIO_free(internal);liza_tls_destroy(t);return LIZA_TLS_NOMEM;
+    }
+    SSL_set_bio(t->ssl,internal,internal);if(server)SSL_set_accept_state(t->ssl);else SSL_set_connect_state(t->ssl);
+    *out=t;return LIZA_TLS_OK;
+}
+
+/* Reject encrypted keys without prompting on the Reactor thread. */
+static int no_password(char *buf,int size,int rwflag,void *arg) {
+    (void)buf;(void)size;(void)rwflag;(void)arg;
+    return 0;
+}
+uint32_t liza_tls_server(const char *chain,const char *key,uint64_t now,uint64_t deadline,liza_tls **out) {
+    if(!out)return LIZA_TLS_INVALID;
+    *out=NULL;
+    if(!chain||!*chain||!key||!*key||now>=deadline)return LIZA_TLS_INVALID;
+    liza_tls *t=calloc(1,sizeof(*t));if(!t)return LIZA_TLS_NOMEM;
+    t->owner=TLS_SELF();t->last_now=now;t->deadline=deadline;
+    t->ctx=SSL_CTX_new(TLS_server_method());
+    if(!t->ctx){liza_tls_destroy(t);return LIZA_TLS_NOMEM;}
+    SSL_CTX_set_default_passwd_cb(t->ctx,no_password);
+    SSL_CTX_set_session_cache_mode(t->ctx,SSL_SESS_CACHE_OFF);
+    if(!SSL_CTX_set_min_proto_version(t->ctx,TLS1_2_VERSION) ||
+       !SSL_CTX_set_max_proto_version(t->ctx,TLS1_3_VERSION) ||
+       !SSL_CTX_use_certificate_chain_file(t->ctx,chain) ||
+       !SSL_CTX_use_PrivateKey_file(t->ctx,key,SSL_FILETYPE_PEM) ||
+       !SSL_CTX_check_private_key(t->ctx)){
+        liza_tls_destroy(t);return LIZA_TLS_FAILED;
+    }
+    t->ssl=SSL_new(t->ctx);
+    if(!t->ssl){liza_tls_destroy(t);return LIZA_TLS_NOMEM;}
+    return attach_wire(t,1,out);
+}
 static uint32_t create(const char *ca,const char *peer,uint64_t now,uint64_t deadline,liza_tls **out) {
     if(!out)return LIZA_TLS_INVALID;
     *out=NULL;
@@ -122,12 +157,7 @@ static uint32_t create(const char *ca,const char *peer,uint64_t now,uint64_t dea
     }else if(!SSL_set1_host(t->ssl,peer)||!SSL_set_tlsext_host_name(t->ssl,peer)){
         liza_tls_destroy(t);return LIZA_TLS_FAILED;
     }
-    BIO *internal=NULL;
-    if(!BIO_new_bio_pair(&internal,LIZA_TLS_WIRE_CAP,&t->wire,LIZA_TLS_WIRE_CAP)) {
-        BIO_free(internal);liza_tls_destroy(t);return LIZA_TLS_NOMEM;
-    }
-    SSL_set_bio(t->ssl,internal,internal);SSL_set_connect_state(t->ssl);
-    *out=t;return LIZA_TLS_OK;
+    return attach_wire(t,0,out);
 }
 liza_tls_result liza_tls_handshake(liza_tls *t,uint64_t now) {
     uint32_t code=guard(t,now);if(code)return denied(t,code);
