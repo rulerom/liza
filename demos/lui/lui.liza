@@ -1,6 +1,8 @@
 // LUI v1. Window is an opaque linear resource supplied by the build driver.
 pub struct ControlId { pub value:u32 }
 pub struct Rect { pub x:u32; pub y:u32; pub width:u32; pub height:u32 }
+pub enum Theme { Light; Dark }
+pub enum Locale { English; Russian }
 pub enum Error { Invalid; Duplicate; Missing; Full; Closed; Backend }
 pub enum Status { Done; Failed(Error) }
 pub enum Event { Click(ControlId); Close; Failed(Error) }
@@ -64,6 +66,22 @@ pub fn default_button(w:Window,id:ControlId)->Status:io,alloc {
 pub fn set_text(w:Window,id:ControlId,text:View<u8>)->Status:io,alloc {
     if !valid(text) {return Status.Failed(Error.Invalid)}
     return status(luihost.update(w,id.value,text))
+}
+pub fn set_theme(w:Window,theme:Theme)->Status:io,alloc {
+    match theme {
+        Theme.Light=>{return status(luihost.theme(w,0))}
+        Theme.Dark=>{return status(luihost.theme(w,1))}
+    }
+}
+pub fn set_locale(w:Window,language:Locale)->Status:io,alloc {
+    match language {
+        Locale.English=>{return status(luihost.locale(w,0))}
+        Locale.Russian=>{return status(luihost.locale(w,1))}
+    }
+}
+pub fn bind_caption(w:Window,id:ControlId,key:View<u8>)->Status:io,alloc {
+    if key.len==0||key.len>128||!valid(key) {return Status.Failed(Error.Invalid)}
+    return status(luihost.caption(w,id.value,key))
 }
 pub fn next_event(w:Window)->Event:io,alloc {
     code=luihost.wait(w)
@@ -131,8 +149,9 @@ fn store(borrow mut m:Model,kind:u32,id:u32,x:u32,y:u32,width:u32,height:u32,tex
         m.submit=id
         return 0
     }
-    if kind==0 {
+    if kind==0||kind==5 {
         if i==m.count {return 3}
+        if kind==5&&m.items[i].kind==3 {return 1}
         if m.items[i].kind==3&&!single_line(text) {return 1}
     } else {
         if kind==3&&(width<32||height<24||!single_line(text)) {return 1}
@@ -202,21 +221,33 @@ fn pointer(borrow mut m:Model,action:u32,x:u32,y:u32)->u32:io,alloc {
     return 0
 }
 
+struct Palette {
+    background:u32;ink:u32;button:u32;hover:u32;pressed:u32
+    edge:u32;focus:u32;field:u32;selection:u32
+}
+fn palette(dark:bool)->Palette {
+    if dark {
+        return Palette(0x171d29,0xf2f5fc,0x325fc2,0x3e6bcf,0x244798,0x72829c,0x89b4ff,0x0d1320,0x335589)
+    }
+    return Palette(0xf5f7fb,0x172b43,0x2455bc,0x346bdb,0x183f94,0x9baec8,0x2455bc,0xffffff,0xc3dcff)
+}
+
 fn paint(borrow m:Model,g:Graphic)->u32:io,alloc {
+    colors=palette(luihost.dark(g)!=0)
     // WUI reserves the top 30 points for the draggable caption.
-    if luihost.fill(g,0,30,m.width,m.height-30,0xf5f7fb,0)!=0 {return 6}
+    if luihost.fill(g,0,30,m.width,m.height-30,colors.background,0)!=0 {return 6}
     var i:u32=0
     while i<m.count {
         item=m.items[i]
         r=item.bounds
-        var ink:u32=0x172b43
+        var ink:u32=colors.ink
         var size:u32=26
         var center:u32=0
         if item.kind==1 {
-            var fill:u32=0x2455bc
+            var fill:u32=colors.button
             if m.hover==item.id {
-                fill=0x346bdb
-                if m.pressed==item.id {fill=0x183f94}
+                fill=colors.hover
+                if m.pressed==item.id {fill=colors.pressed}
             }
             if luihost.fill(g,r.x,r.y,r.width,r.height,fill,8)!=0 {return 6}
             ink=0xffffff
@@ -226,7 +257,7 @@ fn paint(borrow m:Model,g:Graphic)->u32:io,alloc {
         caption=m.captions[i]
         bytes=caption.bytes
         if item.kind==3 {
-            if draw_input(g,r,m.focus==i+1,m.cursor,m.anchor,view bytes[0..caption.length])!=0 {return 6}
+            if draw_input(g,colors,r,m.focus==i+1,m.cursor,m.anchor,view bytes[0..caption.length])!=0 {return 6}
         } else {
             if luihost.text(g,r.x,r.y,r.width,r.height,ink,size,center,0,view bytes[0..caption.length])!=0 {return 6}
         }
@@ -358,11 +389,11 @@ fn key(borrow mut m:Model,action:u32,shift:u32,insert:View<u8>)->u32:io,alloc {
     return 65536
 }
 
-fn draw_input(g:Graphic,r:Rect,focused:bool,cursor:u32,anchor:u32,text:View<u8>)->u32:io,alloc {
-    var edge:u32=0x9baec8
-    if focused {edge=0x2455bc}
+fn draw_input(g:Graphic,colors:Palette,r:Rect,focused:bool,cursor:u32,anchor:u32,text:View<u8>)->u32:io,alloc {
+    var edge:u32=colors.edge
+    if focused {edge=colors.focus}
     if luihost.fill(g,r.x,r.y,r.width,r.height,edge,7)!=0 {return 6}
-    if luihost.fill(g,r.x+1,r.y+1,r.width-2,r.height-2,0xffffff,6)!=0 {return 6}
+    if luihost.fill(g,r.x+1,r.y+1,r.width-2,r.height-2,colors.field,6)!=0 {return 6}
     var offset:u32=0
     if focused {
         caret=luihost.measure(view text[0..cursor])
@@ -375,9 +406,9 @@ fn draw_input(g:Graphic,r:Rect,focused:bool,cursor:u32,anchor:u32,text:View<u8>)
         var right=a
         if a<left {right=left;left=a}
         if right>left {
-            if luihost.fill(g,r.x+9+left,r.y+4,right-left,r.height-8,0xc3dcff,0)!=0 {return 6}
+            if luihost.fill(g,r.x+9+left,r.y+4,right-left,r.height-8,colors.selection,0)!=0 {return 6}
         }
         if luihost.fill(g,r.x+9+caret-offset,r.y+5,2,r.height-10,edge,0)!=0 {return 6}
     }
-    return luihost.text(g,r.x+9,r.y,r.width-18,r.height,0x172b43,18,0,offset,text)
+    return luihost.text(g,r.x+9,r.y,r.width-18,r.height,colors.ink,18,0,offset,text)
 }

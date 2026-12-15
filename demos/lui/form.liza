@@ -5,12 +5,30 @@ fn done(s:lui.Status)->bool {
 }
 
 fn run(w:lui.Window)->u32:io,alloc {
+    var dark=false
+    var russian=false
     var result:u32=0
     while true {
         match lui.next_event(w) {
             lui.Event.Close=>{break}
             lui.Event.Failed(e)=>{result=3;break}
             lui.Event.Click(id)=>{
+                if id.value==7 {
+                    dark=!dark
+                    if dark {
+                        if !done(lui.set_theme(w,lui.Theme.Dark)) {result=9;break}
+                    } else {
+                        if !done(lui.set_theme(w,lui.Theme.Light)) {result=9;break}
+                    }
+                }
+                if id.value==8 {
+                    russian=!russian
+                    if russian {
+                        if !done(lui.set_locale(w,lui.Locale.Russian)) {result=10;break}
+                    } else {
+                        if !done(lui.set_locale(w,lui.Locale.English)) {result=10;break}
+                    }
+                }
                 if id.value==3 {
                     match lui.read_text(w,lui.ControlId(2)) {
                         Err(e)=>{result=4;break}
@@ -34,16 +52,27 @@ fn run(w:lui.Window)->u32:io,alloc {
 }
 
 fn main()->u32:io,alloc {
-    match lui.window(b"Liza  /  Text input",460,304) {
+    match lui.window(b"Liza  /  LUI",460,356) {
         Err(e)=>{return 1}
         Ok(w)=>{
-            title=done(lui.label(w,lui.ControlId(1),b"Your message",lui.Rect(28,52,404,32)))
+            title=done(lui.label(w,lui.ControlId(1),b"",lui.Rect(28,52,404,32)))
             field=done(lui.input(w,lui.ControlId(2),b"",lui.Rect(28,98,404,44)))
-            show=done(lui.button(w,lui.ControlId(3),b"Show message",lui.Rect(28,162,262,42)))
-            clear=done(lui.button(w,lui.ControlId(4),b"Clear",lui.Rect(302,162,130,42)))
+            show=done(lui.button(w,lui.ControlId(3),b"",lui.Rect(28,162,262,42)))
+            clear=done(lui.button(w,lui.ControlId(4),b"",lui.Rect(302,162,130,42)))
             preview=done(lui.label(w,lui.ControlId(5),b"",lui.Rect(28,232,404,42)))
+            theme=done(lui.button(w,lui.ControlId(7),b"",lui.Rect(28,290,196,38)))
+            language=done(lui.button(w,lui.ControlId(8),b"",lui.Rect(236,290,196,38)))
             enter=done(lui.default_button(w,lui.ControlId(3)))
-            if !title||!field||!show||!clear||!preview||!enter {
+            if !title||!field||!show||!clear||!preview||!enter||!theme||!language {
+                closed=lui.destroy(move w)
+                return 2
+            }
+            title_ok=done(lui.bind_caption(w,lui.ControlId(1),b"title"))
+            show_ok=done(lui.bind_caption(w,lui.ControlId(3),b"show"))
+            clear_ok=done(lui.bind_caption(w,lui.ControlId(4),b"clear"))
+            theme_ok=done(lui.bind_caption(w,lui.ControlId(7),b"theme"))
+            language_ok=done(lui.bind_caption(w,lui.ControlId(8),b"language"))
+            if !title_ok||!show_ok||!clear_ok||!theme_ok||!language_ok {
                 closed=lui.destroy(move w)
                 return 2
             }

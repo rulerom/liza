@@ -10,7 +10,8 @@
 #include <cassert>
 #include <cstdio>
 
-static std::string input, preview, copied;
+static std::string input, preview, copied, heading;
+static uint32_t heading_ink;
 static uint32_t shift_x;
 
 extern "C" uint32_t lui_clipboard(const char *p, uint32_t n) {
@@ -20,6 +21,7 @@ extern "C" uint32_t lui_clipboard(const char *p, uint32_t n) {
 extern "C" uint32_t lui_text(wui::graphic *g, uint32_t x, uint32_t y, uint32_t width,
                              uint32_t height, uint32_t ink, uint32_t size, uint32_t center,
                              uint32_t offset, const char *p, uint32_t n) {
+    if (y == 52) { heading.assign(p,n); heading_ink=ink; }
     if (y == 98) { input.assign(p,n); shift_x=offset; }
     if (y == 232) preview.assign(p,n);
     return host_text(g,x,y,width,height,ink,size,center,offset,p,n);
@@ -46,6 +48,35 @@ extern "C" uint32_t lui_wait(Window *w) noexcept {
         static int step = 0;
         NSView *view = (__bridge NSView *)w->frame->context().native_view;
         Surface &surface = *w->surface;
+        static int appearance = 0;
+        if (appearance < 5) {
+            if (!appearance) {
+                assert(lui_caption(w,2,"title",5)==1);
+                assert(lui_caption(w,1,"unknown",7)==3);
+                insert(view,@"Liza • Привет!");
+                [view keyDown:key(view,123,@"\uf702",NSEventModifierFlagShift)];
+            }
+            draw(view);
+            bool dark = appearance==1 || appearance==2;
+            bool russian = appearance==2 || appearance==3;
+            assert(heading == (russian ? "Ваше сообщение" : "Your message"));
+            assert(heading_ink == (dark ? 0xf2f5fc : 0x172b43));
+            assert(input == "Liza • Привет!");
+            if (appearance++ < 4) {
+                int x = appearance%2 ? 80 : 300;
+                surface.pointer(1,x,305);
+                surface.pointer(2,x,305);
+                return host_wait(w);
+            }
+            insert(view,@"?");
+            draw(view);
+            assert(input=="Liza • Привет?");
+            assert(!lui_update(w,2,"",0));
+            assert(!lui_update(w,1,"Manual",6));
+            assert(!lui_locale(w,1));
+            draw(view);
+            assert(heading=="Manual");
+        }
         if (step++ == 0) {
             insert(view,@"AЯ🙂B");
             [view keyDown:key(view,123,@"\uf702")];
@@ -121,7 +152,7 @@ extern "C" uint32_t lui_wait(Window *w) noexcept {
         draw(view);
         assert(input=="ready");
         [view.window performClose:nil];
-        std::puts("LUI: UTF-8 edits, selection, bounds, focus, submit, clear");
+        std::puts("LUI: themes, localized captions, UTF-8 edits, selection, bounds, focus, submit, clear");
         return host_wait(w);
     }
 }
