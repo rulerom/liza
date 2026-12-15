@@ -6,7 +6,7 @@ from .field_forwarding import analyze as field_forwarding
 from .types import INTEGER_TYPES, width, signed, bounds, convert_integer, is_array, is_view, element_type, array_length, is_buffer
 
 
-def llvm(module, target=None):
+def llvm(module, target=None, *, native_binding=None):
     class LLVMTypes(dict):
         def __missing__(self, t):
             if is_product(t):
@@ -91,6 +91,7 @@ def llvm(module, target=None):
         if getattr(module, 'group_entries', None) or getattr(module, 'group_pair_entries', None):
             lines.append('declare ptr @liza_rt_group_reactor()')
         for fn in module.externals:
+            if native_binding and native_binding(fn, lines): continue
             from .group_backend import external as group_external
             if group_external(fn, lines, types, module): continue
             if fn.name.text == '__liza_channels_run':

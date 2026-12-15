@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Камера · Liza</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#ebeff7;background:#10151d;font:16px system-ui}
+main{width:min(100% - 32px,960px);margin:5vh auto}
+header,footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1{font-size:clamp(22px,4vw,36px);letter-spacing:-.04em}
+small{color:#97b1c9;letter-spacing:.1em}
+video{display:block;width:100%;aspect-ratio:16/9;background:#080b10;border:1px solid #334053;border-radius:16px;margin:12px 0 22px}
+button{background:#88edcb;color:#072e29;font:inherit;font-weight:600;padding:11px 20px;border:0;border-radius:10px;cursor:pointer}
+output{color:#bdcfdf}
+</style>
+<main>
+<header><h1>Камера</h1><small>LIZA / WEBRTC</small></header>
+<video autoplay playsinline muted controls aria-label="Видео с камеры"></video>
+<footer><output aria-live="polite">Готово к подключению</output><button>Подключиться</button></footer>
+</main>
+<script type="module">
+const video=document.querySelector('video'), status=document.querySelector('output'), button=document.querySelector('button');
+const headers={'X-Liza-Viewer':'1'};
+let current;
+function stop(message) {
+  const session=current;
+  current=null;
+  if(session){
+    clearTimeout(session.timer);
+    session.abort.abort();
+    if(session.control?.readyState==='open') session.control.send('stop');
+    session.peer.close();
+  }
+  video.srcObject=null;
+  status.textContent=message;
+  button.textContent='Подключиться';
+}
+async function start(){
+  const peer=new RTCPeerConnection();
+  const session=current={peer,abort:new AbortController()};
+  const signal=session.abort.signal;
+  status.textContent='Подключение к камере…';
+  button.textContent='Отключиться';
+  session.timer=setTimeout(()=>{if(current===session) stop('Нет видео. Проверьте источник и доступность UDP.')},20000);
+  peer.onconnectionstatechange=()=>{
+    if(current!==session) return;
+    if(peer.connectionState==='failed') stop('Соединение прервано');
+    if(peer.connectionState==='disconnected') status.textContent='Связь потеряна';
+    if(peer.connectionState==='connected'&&video.currentTime>0) status.textContent='Прямой эфир';
+  };
+  peer.ontrack=({track})=>{
+    if(current!==session) return;
+    video.srcObject=new MediaStream([track]);
+    video.onplaying=()=>{
+      if(current===session){clearTimeout(session.timer);status.textContent='Прямой эфир'}
+    };
+  };
+  peer.ondatachannel=event=>{session.control=event.channel};
+  const offer=await fetch('/offer',{headers,signal,cache:'no-store'});
+  if(!offer.ok) throw Error('Offer HTTP '+offer.status);
+  await peer.setRemoteDescription({type:'offer',sdp:await offer.text()});
+  await peer.setLocalDescription(await peer.createAnswer());
+  if(current!==session) return;
+  if(peer.iceGatheringState!=='complete'){
+    await new Promise((resolve,reject)=>{
+      signal.addEventListener('abort',()=>reject(signal.reason),{once:true});
+      peer.onicegatheringstatechange=()=>{if(peer.iceGatheringState==='complete') resolve()};
+    });
+  }
+  const response=await fetch('/answer',{method:'POST',signal,
+    headers:{...headers,'Content-Type':'application/sdp'},body:peer.localDescription.sdp});
+  if(response.status!==202) throw Error('Answer HTTP '+response.status);
+}
+button.onclick=()=>{
+  if(current) return stop('Просмотр остановлен');
+  const pending=start(), session=current;
+  pending.catch(error=>{if(error.name!=='AbortError'&&current===session) stop('Не удалось подключиться. '+error.message)});
+};
+addEventListener('pagehide',()=>stop('Просмотр остановлен'));
+</script>
+</html>

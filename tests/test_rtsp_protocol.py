@@ -137,6 +137,27 @@ fn main()->u32 {
                     for message in expected_stderr:
                         self.assertIn(message,run.stderr,(opt,run.stderr))
 
+    def test_webrtc_abi_is_local_to_demo_build(self):
+        import runpy
+        entry = ROOT / 'examples/apps/camera_webrtc.liza'
+        with self.assertRaises(CompileError):
+            load_program(entry, ROOT / 'examples')
+        driver = runpy.run_path(str(ROOT / 'demos/camera/build.py'))
+        module, ir = driver['compile_demo']()
+        self.assertEqual({fn.name.text for fn in module.externals if fn.name.text.startswith('rtc.')},
+                         {'rtc.' + op for op in driver['ABI']})
+        for op in driver['ABI']:
+            self.assertIn('declare i32 @camera_' + op + '(', ir)
+
+    def test_webrtc_sdp_can_omit_framesize_only(self):
+        data = SDP.split(b'a=framesize:')[0]
+        self.run_liza('import rtsp.sdp\nfn main()->u32 {\n'
+                      f'd:[u8;{len(data)}]={array(data)};s=view d[0..{len(data)}]\n'
+                      'match rtsp.sdp.parse(s) {Ok(v)=>{return 1} Err(e)=>{}}\n'
+                      'match rtsp.sdp.parse_video(s,false) {Err(e)=>{return 2} Ok(v)=>{'
+                      'if v.pt!=96||v.sps.length!=4||v.pps.length!=4 {return 3}}}\n'
+                      'return 0}')
+
     def test_sdp_unicode_free_bounds_and_rtp_recovery(self):
         cases = [(SDP, True), (SDP.replace(b'mode=1', b'mode=2'), False),
                  (SDP.replace(b'mode=1;', b'mode=1;packetization-mode=1;'), False),

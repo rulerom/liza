@@ -67,7 +67,7 @@ HTTP/1.1 и WebSocket реализованы на Liza поверх Reactor. HTT
 [Выбор сетевой модели](docs/networking.md) · [HTTP/WS](docs/http-websocket.md) ·
 [Сборка HTTPS/WSS и ограничения](docs/tls-transport.md).
 
-[Камера в браузере](docs/camera.md) — HTTPS-сервер на Liza и передача RTSP в WebRTC через MediaMTX.
+[Камера в браузере](docs/camera.md) — HTTPS, RTSP и WebRTC в одном процессе Liza с libdatachannel.
 
 ## Редактор
 

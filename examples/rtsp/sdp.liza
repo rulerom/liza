@@ -20,6 +20,10 @@ pub fn decode(data:View<u8>)->Result<Nal,u32> {
     return Ok(result)
 }
 pub fn parse(data:View<u8>)->Result<Video,u32> {
+    return parse_video(data,true)
+}
+// WebRTC gets the dimensions from the H.264 parameter sets.
+pub fn parse_video(data:View<u8>,require_dimensions:bool)->Result<Video,u32> {
     var video=false;var chosen=false;var have_fmtp=false;var have_mode=false;var have_profile=false;var have_sprop=false;var mode:u32=0;var pt:u32=128
     var result=Video(0,can.text.empty(),can.text.empty(),Nal([0;256],0),Nal([0;256],0),0,0);var pos:u32=0
     while pos<data.len {
@@ -66,7 +70,7 @@ pub fn parse(data:View<u8>)->Result<Video,u32> {
         }
         pos=end;while pos<data.len&&(data[pos]==10||data[pos]==13) {pos=pos+1}
     }
-    if !chosen||!have_fmtp||mode!=1||result.control.length==0||result.sps.length==0||result.pps.length==0||result.width==0||result.height==0 {return Err(1)}
+    if !chosen||!have_fmtp||mode!=1||result.control.length==0||result.sps.length==0||result.pps.length==0||(require_dimensions&&(result.width==0||result.height==0)) {return Err(1)}
     if (result.sps.bytes[0]&31)!=7||(result.pps.bytes[0]&31)!=8 {return Err(1)}
     return Ok(result)
 }

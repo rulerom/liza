@@ -17,7 +17,7 @@ description: "Примеры программ на Liza от командной 
 | Передача RTP с одним или двумя владельцами | [Сравнение двух конфигураций](sg4-b2-dual-owners.md) |
 | HTTP GET и WebSocket | [HTTP/WS: сборка, протокол и лимиты](http-websocket.md) |
 | Аутентифицированный HTTPS/WSS | [TLS: сборка, ошибки и владение](tls-transport.md) |
-| Просмотр RTSP через WebRTC | [HTTPS-сервер на Liza и MediaMTX](camera.md) |
+| Просмотр RTSP через WebRTC | [HTTPS и WebRTC в одном процессе](camera.md) |
 
 ## Эталонные программы Core
 
