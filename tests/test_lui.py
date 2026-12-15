@@ -3,7 +3,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from demos.lui.build import HERE, compile_app
+from demos.lui.build import HERE, catalogs, compile_app
 from liza.frontend import CompileError
 from liza.ir import dump
 from liza.modules import load_program
@@ -20,6 +20,9 @@ class LuiTests(unittest.TestCase):
         control = (['lui.Window', 'lui.ControlId', 'View<u8>', 'lui.Rect'], 'lui.Status', [0])
         expected = {
             'lui.window': (['View<u8>', 'u32', 'u32'], 'Result<lui.Window,lui.Error>', []),
+            'lui.set_theme': (['lui.Window', 'lui.Theme'], 'lui.Status', [0]),
+            'lui.set_locale': (['lui.Window', 'lui.Locale'], 'lui.Status', [0]),
+            'lui.bind_caption': (control[0][:-1], 'lui.Status', [0]),
             'lui.input': control,
             'lui.read_text': (control[0][:2], 'Result<lui.Value,lui.Error>', [0]),
             'lui.default_button': (control[0][:2], 'lui.Status', [0]),
@@ -32,6 +35,19 @@ class LuiTests(unittest.TestCase):
             self.assertEqual(surface[name], signature)
         compile_app(HERE/'contract.liza')
         compile_app(HERE/'form.liza')
+
+    def test_catalogs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp)/'demo.liza'
+            self.assertEqual(catalogs(src), ({}, {}))
+            src.with_suffix('.en.json').write_text('{"title":"Title"}')
+            for invalid in ['{}', '{"title":3}', '{"title":""}', r'{"title":"\u0000"}',
+                            '{"title":"' + 'я'*2049 + '"}']:
+                src.with_suffix('.ru.json').write_text(invalid, encoding='utf-8')
+                with self.assertRaises(ValueError):
+                    catalogs(src)
+            src.with_suffix('.ru.json').write_text('{"title":"Заголовок"}', encoding='utf-8')
+            self.assertEqual(catalogs(src)[1]['title'], 'Заголовок')
 
     def test_graphic_and_model(self):
         module, ir = compile_app()
@@ -59,6 +75,8 @@ class LuiTests(unittest.TestCase):
                 ('a=lui.destroy(move w);b=lui.destroy(move w);return 0', 'move'),
                 ('a=lui.destroy(move w);b=lui.next_event(w);return 0', 'move|available'),
                 ('a=lui.destroy(move w);b=lui.read_text(w,lui.ControlId(2));return 0', 'move|available'),
+                ('a=lui.set_theme(w,lui.Locale.English);return 0', 'Theme'),
+                ('a=lui.destroy(move w);b=lui.set_locale(w,lui.Locale.English);return 0', 'move|available'),
                 ('a=luihost.wait(w);return 0', 'private native'),
                 ('a=lui.set_text(w,1,b"x");return 0', 'ControlId'),
             ]:

@@ -1,5 +1,6 @@
 """Opt-in LUI v1 build. The public module and native ABI are fixed here."""
 import argparse
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -16,6 +17,10 @@ from liza.stdlib import link_flags
 W, U, V = 'lui.Window', 'u32', 'View<u8>'
 G = 'lui.Graphic'
 ABI = {
+    'theme': (U, [W, U]),
+    'locale': (U, [W, U]),
+    'caption': (U, [W, U, V]),
+    'dark': (U, [G]),
     'fill': (U, [G, U, U, U, U, U, U]),
     'text': (U, [G, U, U, U, U, U, U, U, U, V]),
     'measure': (U, [V]),
@@ -28,7 +33,8 @@ ABI = {
     'wait': (U, [W]),
     'destroy': (U, [W]),
 }
-BORROW = {'lui.input', 'lui.read_text', 'lui.default_button', 'lui.draw_input',
+BORROW = {'lui.set_theme', 'lui.set_locale', 'lui.bind_caption',
+          'lui.input', 'lui.read_text', 'lui.default_button', 'lui.draw_input',
           'lui.button', 'lui.label', 'lui.set_text', 'lui.next_event'}
 
 
@@ -97,14 +103,39 @@ def compile_app(source=HERE/'counter.liza'):
     return module, llvm(module, native_binding=binding) + '\n' + (HERE/'callbacks.ll').read_text()
 
 
+def catalogs(source):
+    paths = [source.with_suffix(f'.{lang}.json') for lang in ('en', 'ru')]
+    if not any(path.exists() for path in paths):
+        return {}, {}
+    result = []
+    for path in paths:
+        entries = json.loads(path.read_text(encoding='utf-8'))
+        if not isinstance(entries, dict):
+            raise ValueError(f'Expected caption dictionary in {path}')
+        for key, text in entries.items():
+            if (not key or key == 'type' or len(key.encode()) > 128 or '\0' in key
+                    or not isinstance(text, str) or not text or '\0' in text or len(text.encode()) > 4096):
+                raise ValueError(f'Invalid caption in {path}: {key!r}')
+        result.append(entries)
+    if result[0].keys() != result[1].keys():
+        raise ValueError('LUI caption keys must match across locales')
+    return result
+
+
 def build(wui, library, output, opt, source, smoke=False):
     module, code = compile_app(source)
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         assets = []
-        for name, filename in [('theme', 'light.json'), ('locale', 'en_locale.json')]:
+        en, ru = catalogs(source)
+        for name, filename, captions in [('light', 'light.json', {}), ('dark', 'dark.json', {}),
+                                         ('en', 'en_locale.json', en), ('ru', 'ru_locale.json', ru)]:
             data = (wui/'examples/simple/res'/filename).read_text(encoding='utf-8')
-            assets.append(f'static constexpr char {name}_json[] = R"LUI({data})LUI";')
+            if captions:
+                obj = json.loads(data)
+                obj['sections'].append({'type': 'lui', **captions})
+                data = json.dumps(obj, ensure_ascii=False)
+            assets.append(f'static constexpr char {name}_json[] = {json.dumps(data, ensure_ascii=False)};')
         (tmp/'assets.h').write_text('\n'.join(assets), encoding='utf-8')
         ir = tmp/'app.ll'
         ir.write_text(code)

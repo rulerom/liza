@@ -6,6 +6,7 @@
 #include <wui/theme/theme.hpp>
 #include <wui/locale/locale.hpp>
 #include <cstdlib>
+#include <map>
 #include <utility>
 #include <memory>
 #include <string_view>
@@ -88,6 +89,7 @@ struct Surface {
     }
 };
 struct Window {
+    std::map<uint32_t,std::string> captions;
     std::shared_ptr<Surface> surface = std::make_shared<Surface>();
     std::shared_ptr<wui::window> frame = std::make_shared<wui::window>();
     id observer = nil;
@@ -97,10 +99,13 @@ struct Window {
 };
 Window *active = nullptr;
 
-bool initialize() {
-    wui::framework::init();
-    return wui::set_default_theme_from_json("light", theme_json) &&
-           wui::set_locale_from_json(wui::locale_type::eng, "English", locale_json);
+bool load_theme(bool dark) {
+    return dark ? wui::set_default_theme_from_json("dark", dark_json)
+                : wui::set_default_theme_from_json("light", light_json);
+}
+bool load_locale(bool ru) {
+    return ru ? wui::set_locale_from_json(wui::locale_type::rus, "Russian", ru_json)
+              : wui::set_locale_from_json(wui::locale_type::eng, "English", en_json);
 }
 std::string_view bytes(const char *p, uint32_t n) {
     return n ? std::string_view(p, n) : std::string_view("");
@@ -154,8 +159,8 @@ extern "C" Window *lui_open(const char *title, uint32_t len, uint32_t width, uin
     @autoreleasepool {
         if (![NSThread isMainThread] || active) return nullptr;
         try {
-            static const bool ready = initialize();
-            if (!ready) return nullptr;
+            static const bool ready = (wui::framework::init(), true);
+            if (!ready || !load_theme(false) || !load_locale(false)) return nullptr;
             auto w = std::make_unique<Window>();
             auto surface = w->surface;
             if (!surface->model) return nullptr;
@@ -219,7 +224,54 @@ extern "C" uint32_t lui_read(Window *w, uint32_t id, void *out) noexcept {
 }
 
 extern "C" uint32_t lui_update(Window *w, uint32_t id, const char *p, uint32_t n) noexcept {
-    return lui_add(w,0,id,p,n,0,0,0,0);
+    auto code = lui_add(w,0,id,p,n,0,0,0,0);
+    if (!code) w->captions.erase(id);
+    return code;
+}
+
+extern "C" uint32_t lui_dark(wui::graphic *) noexcept {
+    try { return wui::get_default_theme()->get_name() == "dark"; }
+    catch (...) { return 0; }
+}
+
+extern "C" uint32_t lui_theme(Window *w, uint32_t dark) noexcept {
+    if (!lui_ready(w) || w->surface->closing) return closed;
+    try {
+        if (!load_theme(dark)) return backend;
+        w->frame->update_theme();
+        w->frame->redraw(w->surface->bounds);
+        return 0;
+    } catch (...) { return backend; }
+}
+
+static uint32_t translate(Window *w, uint32_t id, const std::string &key) {
+    const auto &text = wui::locale("lui",key);
+    if (text.empty()) return 3;
+    return lui_model_store(w->surface->model.get(),5,id,0,0,0,0,text.data(),text.size());
+}
+
+extern "C" uint32_t lui_caption(Window *w, uint32_t id, const char *p, uint32_t n) noexcept {
+    if (!lui_ready(w) || w->surface->closing) return closed;
+    try {
+        std::string key(p,n);
+        auto result = translate(w,id,key);
+        if (result) return result;
+        w->captions[id] = std::move(key);
+        w->frame->redraw(w->surface->bounds);
+        return 0;
+    } catch (...) { return backend; }
+}
+
+extern "C" uint32_t lui_locale(Window *w, uint32_t ru) noexcept {
+    if (!lui_ready(w) || w->surface->closing) return closed;
+    try {
+        if (!load_locale(ru)) return backend;
+        for (const auto &[id,key] : w->captions) {
+            if (translate(w,id,key)) return backend;
+        }
+        w->frame->redraw(w->surface->bounds);
+        return 0;
+    } catch (...) { return backend; }
 }
 
 extern "C" uint32_t lui_wait(Window *w) noexcept {
