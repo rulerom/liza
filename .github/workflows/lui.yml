@@ -1,0 +1,33 @@
+name: LUI window and events
+on:
+  pull_request:
+    paths: ['liza/**', 'demos/lui/**', 'tests/test_lui.py', '.github/workflows/lui.yml']
+  push:
+    branches: [main]
+    paths: ['liza/**', 'demos/lui/**', 'tests/test_lui.py', '.github/workflows/lui.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  counter:
+    runs-on: macos-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s tests -p test_lui.py -v
+      - uses: actions/checkout@v4
+        with:
+          repository: intent-garden/wui
+          ref: f1815c03fb1a4e3db8728518c186d6e012f3cee0
+          path: build/wui-src
+          persist-credentials: false
+      - run: |
+          cmake -S build/wui-src -B build/wui -DWUI_BUILD_EXAMPLES=OFF -DCMAKE_BUILD_TYPE=Release
+          cmake --build build/wui --parallel 3
+          python demos/lui/check.py build/wui-src build/wui/src/libwui.a

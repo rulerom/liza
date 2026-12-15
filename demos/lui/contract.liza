@@ -1,0 +1,65 @@
+// Backend conformance probe. Uses only public LUI calls.
+import lui
+
+fn code(error:lui.Error)->u32 {
+    match error {
+        lui.Error.Invalid=>{return 1}
+        lui.Error.Duplicate=>{return 2}
+        lui.Error.Missing=>{return 3}
+        lui.Error.Full=>{return 4}
+        lui.Error.Closed=>{return 5}
+        lui.Error.Backend=>{return 6}
+    }
+}
+fn check(w:lui.Window)->u32:io,alloc {
+    r=lui.Rect(20,50,100,30)
+    id=lui.ControlId(1)
+    var passed:u32=0
+    match lui.window(b"Busy",300,200) {
+        Ok(other)=>{unexpected=lui.destroy(move other)}
+        Err(e)=>{if code(e)==6 {passed=passed+1}}
+    }
+    match lui.label(w,id,b"OK",r) {
+        lui.Status.Done=>{passed=passed+1} lui.Status.Failed(e)=>{}
+    }
+    match lui.button(w,id,b"Duplicate",r) {
+        lui.Status.Done=>{} lui.Status.Failed(e)=>{if code(e)==2 {passed=passed+1}}
+    }
+    match lui.set_text(w,lui.ControlId(9),b"x") {
+        lui.Status.Done=>{} lui.Status.Failed(e)=>{if code(e)==3 {passed=passed+1}}
+    }
+    match lui.set_text(w,id,b"\xff") {
+        lui.Status.Done=>{} lui.Status.Failed(e)=>{if code(e)==1 {passed=passed+1}}
+    }
+    match lui.set_text(w,id,b"\x00") {
+        lui.Status.Done=>{} lui.Status.Failed(e)=>{if code(e)==1 {passed=passed+1}}
+    }
+    match lui.button(w,lui.ControlId(2),b"x",lui.Rect(1,1,4294967295,40)) {
+        lui.Status.Done=>{} lui.Status.Failed(e)=>{if code(e)==1 {passed=passed+1}}
+    }
+    var i:u32=2
+    while i<=32 {
+        match lui.label(w,lui.ControlId(i),b"",r) {
+            lui.Status.Done=>{passed=passed+1} lui.Status.Failed(e)=>{}
+        }
+        i=i+1
+    }
+    match lui.label(w,lui.ControlId(33),b"Full",r) {
+        lui.Status.Done=>{} lui.Status.Failed(e)=>{if code(e)==4 {passed=passed+1}}
+    }
+    match lui.destroy(move w) {
+        lui.Status.Done=>{if passed==39 {return 0};return 2}
+        lui.Status.Failed(e)=>{return 3}
+    }
+}
+fn main()->u32:io,alloc {
+    var i:u32=0
+    while i<2 {
+        match lui.window(b"LUI contract",300,200) {
+            Err(e)=>{return 1}
+            Ok(w)=>{result=check(move w);if result!=0 {return result}}
+        }
+        i=i+1
+    }
+    return 0
+}

@@ -1,0 +1,48 @@
+import lui
+
+fn done(s:lui.Status)->bool {
+    match s {lui.Status.Done=>{return true} lui.Status.Failed(e)=>{return false}}
+}
+fn run(w:lui.Window)->u32:io,alloc {
+    var count:u32=0
+    var result:u32=0
+    while true {
+        match lui.next_event(w) {
+            lui.Event.Close=>{break}
+            lui.Event.Failed(e)=>{result=3;break}
+            lui.Event.Click(id)=>{
+                if id.value==1 {count=(count+1)%1000000}
+                if id.value==2 {count=0}
+                var digits:[u8;6]=[48;6]
+                var n=count
+                var start:u32=6
+                while true {
+                    start=start-1
+                    digits[start]=48+u8(n%10)
+                    n=n/10
+                    if n==0 {break}
+                }
+                if !done(lui.set_text(w,lui.ControlId(3),view digits[start..6])) {
+                    result=4;break
+                }
+            }
+        }
+    }
+    if !done(lui.destroy(move w)) {return 5}
+    return result
+}
+fn main()->u32:io,alloc {
+    match lui.window(b"Liza  /  Counter",360,208) {
+        Err(e)=>{return 1}
+        Ok(w)=>{
+            label=done(lui.label(w,lui.ControlId(3),b"0",lui.Rect(28,58,300,40)))
+            add=done(lui.button(w,lui.ControlId(1),b"Add one",lui.Rect(28,126,180,42)))
+            reset=done(lui.button(w,lui.ControlId(2),b"Reset",lui.Rect(220,126,112,42)))
+            if !label||!add||!reset {
+                closed=lui.destroy(move w)
+                return 2
+            }
+            return run(move w)
+        }
+    }
+}

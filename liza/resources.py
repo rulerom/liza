@@ -13,6 +13,8 @@ def check_resources(fn, types, match_types, structs, signatures):
     if fn.trusted_library:
         return  # Audited library adapters alone can handle invalid raw handles.
 
+    # Driver-declared adapter borrows remain available throughout the call.
+    borrowed_names = {fn.params[i][0].text for i in fn.borrowed_params}
     readonly_names = {fn.params[i][0].text for i in fn.readonly_params}
 
     def resource(t):
@@ -22,7 +24,7 @@ def check_resources(fn, types, match_types, structs, signatures):
         raise CompileError(token, message)
 
     def discharged(state, names, token):
-        live = sorted(n for n in names if state[n])
+        live = sorted(n for n in names if state[n] and n not in borrowed_names)
         if live:
             fail(token, 'resource must be closed or transferred before exit: '+', '.join(live))
 
@@ -52,6 +54,8 @@ def check_resources(fn, types, match_types, structs, signatures):
             fail(node.token, 'resource values cannot be copied')
         if node.kind == 'move' and resource(t):
             name = node.args[0].token.text
+            if name in borrowed_names:
+                fail(node.token, 'cannot move a borrowed resource')
             if name in active_borrows:
                 fail(node.token, 'cannot transfer resource while borrowed by an earlier argument')
             if not state.get(name, False):

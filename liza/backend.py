@@ -32,6 +32,7 @@ def llvm(module, target=None, *, native_binding=None):
     types['Text'] = '{ ptr, i32 }'
     types['integer'] = None  # Only a compile-time conversion literal, never a runtime type.
     structs = getattr(module, 'structs', {})
+    types.update(dict.fromkeys(getattr(structs, 'native_resources', ()), 'ptr'))
     types.update({name: f'%struct.{name}' for name in structs})
     variants = getattr(module, 'variants', {})
     types.update({name: f'%variant.{i}' for i,name in enumerate(variants)})

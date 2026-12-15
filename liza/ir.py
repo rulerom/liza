@@ -86,8 +86,9 @@ class TypeTable(dict):
         self.variants = {}
 
 
-def structure_types(program):
+def structure_types(program, native_resources=()):
     declarations, result, visiting = {}, TypeTable(), set()
+    result.native_resources = native_resources
     result.visibility = {d.name.text:(d.module,set(d.public_fields)) for d in getattr(program,"structs",[]) if d.module}
     for decl in list(getattr(program, 'structs', [])) + list(getattr(program, 'enums', [])):
         if decl.name.text in declarations:
@@ -95,7 +96,7 @@ def structure_types(program):
         declarations[decl.name.text] = decl
 
     def resolve(name, allow_view=True):
-        if name == "memory.Region":
+        if name == "memory.Region" or name in native_resources:
             return {"copyable": False, "implicit_copy": False}
         if is_product(name):
             for component in product_args(name): resolve(component, False)
@@ -713,11 +714,12 @@ def lower(functions, dependency_audit=None, *, native_signatures=()):
     if getattr(functions, 'uses_memory', False) or getattr(functions, 'uses_vec', False):
         functions.enums.append(error_declaration())
     from .stdlib import attach
+    native_resources = getattr(functions, 'native_resources', ())
     functions, externals = attach(functions)
     externals.extend(native_signatures)
     from .generics import Monomorphizer, Signatures
     mono = Monomorphizer(functions)
-    structs = structure_types(functions)
+    structs = structure_types(functions, native_resources)
     mono.structs = structs
     mono.check_bounds()
     signatures = Signatures({f.name.text: f for f in externals})
@@ -965,7 +967,7 @@ def dump(module):
     def describe(t):
         if t in properties or t == 'integer':
             return
-        if t in ('memory.Region','net.Listener','net.Stream','net.DatagramSocket','net.Reactor','tls.Session','process.Child'):
+        if t in getattr(structs, 'native_resources', ()) or t in ('memory.Region','net.Listener','net.Stream','net.DatagramSocket','net.Reactor','tls.Session','process.Child'):
             properties[t] = {'copyable': False, 'implicit_copy': False}
         elif t == 'net.Connection':
             properties[t] = value_properties(t)

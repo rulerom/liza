@@ -37,10 +37,13 @@ def selected(workflows, paths, event='pull_request', branch='feature/example'):
 
 
 # These expectations are independent of the actual YAML filter lists.
-COMPILER = {'test', 'verified', 'verified-v3', 'verified-v4', 'verified-pipeline',
+COMPILER = {'lui', 'test', 'verified', 'verified-v3', 'verified-v4', 'verified-pipeline',
             'verified-relay-r1', 'verified-relay-r2b', 'verified-relay-r2c',
             'aggregate-lowering', 'mutable-borrow', 'sg3-api', 'sg4-workload', 'http-ws', 'tls-transport', 'json-access', 'process-child'}
 CASES = [
+    (['demos/lui/counter.liza'], {'lui'}),
+    (['tests/test_lui.py'], {'test', 'lui'}),
+    (['.github/workflows/lui.yml'], {'ci-policy', 'lui'}),
     (['examples/rtpservice/client.liza', 'examples/apps/liza_rtsp_service.liza'], {'test', 'docs', 'editor', 'tls-transport'}),
     (['tests/test_rtp_service.py', 'tests/native/reactor_connected_udp.c', 'tests/fixtures/rtp_service_examples.json'], {'test', 'editor', 'tls-transport'}),
     (['packaging/macos/rtsp/service.c', 'packaging/macos/rtsp/control.py'], {'rtsp-service'}),
