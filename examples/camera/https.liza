@@ -57,7 +57,7 @@ fn answer_length(data:View<u8>)->u32 {
         }
     }
 }
-fn exchange(session:tls.Session,r:net.Reactor,id:net.Connection,storage:memory.Buffer<u8>,page_data:View<u8>,offer:View<u8>,deadline:u64)->Reply:io,alloc {
+fn exchange(session:tls.Session,r:net.Reactor,id:net.Connection,storage:memory.Buffer<u8>,page_data:View<u8>,offer:View<u8>,busy:bool,deadline:u64)->Reply:io,alloc {
     var input=move storage
     var failure:Option<TlsError> =None
     var state:u32=0;var done=false
@@ -104,6 +104,9 @@ fn exchange(session:tls.Session,r:net.Reactor,id:net.Connection,storage:memory.B
                                 if n>=4&&b==10&&request.data[n-2]==13&&request.data[n-3]==10&&request.data[n-4]==13 {
                                     line=request.data
                                     if httpws.bytes.equal(view line[0..n],0,16,b"GET / HTTP/1.1\r\n",false) {response=page_data}
+                                    else if busy&&(rtsp.bytes.prefix(view line[0..n],b"GET /offer HTTP/1.1\r\n")||rtsp.bytes.prefix(view line[0..n],b"POST /answer HTTP/1.1\r\n")) {
+                                        response=b"HTTP/1.1 409 Conflict\r\nCache-Control: no-store\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                                    }
                                     else if offer.len!=0&&field_equals(view line[0..n],b"X-Liza-Viewer",b"1") {
                                         if rtsp.bytes.prefix(view line[0..n],b"GET /offer HTTP/1.1\r\n") {response=offer}
                                         else {
@@ -190,18 +193,29 @@ fn exchange(session:tls.Session,r:net.Reactor,id:net.Connection,storage:memory.B
     return Reply(move r,answer,0)
 }
 pub fn serve(owner:net.Reactor,body:View<u8>,offer:View<u8>)->Reply:io,alloc {
+    return dispatch(move owner,body,offer,false)
+}
+// While streaming, try a single accept without waiting for a browser.
+pub fn busy(owner:net.Reactor,body:View<u8>)->net.Reactor:io,alloc {
+    (next,unused,status)=dispatch(move owner,body,b"",true)
+    return move next
+}
+fn dispatch(owner:net.Reactor,body:View<u8>,offer:View<u8>,active:bool)->Reply:io,alloc {
     var r=move owner
     var answer=httpws.bytes.empty()
     var status:u32=0
     while true {
-        match net.reactor_poll(r,1000) {Err(e)=>{if !retry(e) {status=3;break}} Ok(n)=>{}}
+        if !active {
+            match net.reactor_poll(r,1000) {Err(e)=>{if !retry(e) {status=3;break}} Ok(n)=>{}}
+        }
         match net.reactor_accept(r) {
             Err(e)=>{if !retry(e) {status=3;break}}
             Ok(id)=>{
                 match net.monotonic_ms() {
                     Err(e)=>{status=3}
                     Ok(now)=>{
-                        match tls.server(b"fullchain.pem",b"privkey.pem",tls.managed_bytes(),now,now+5000) {
+                        var deadline=now+5000;if active {deadline=now+300}
+                        match tls.server(b"fullchain.pem",b"privkey.pem",tls.managed_bytes(),now,deadline) {
                             Err(e)=>{log=console.errln("Cannot load fullchain.pem and privkey.pem");status=2}
                             Ok(session)=>{
                                 match memory.create(16384) {
@@ -209,7 +223,7 @@ pub fn serve(owner:net.Reactor,body:View<u8>,offer:View<u8>)->Reply:io,alloc {
                                     Ok(region)=>{
                                         match memory.alloc<u8>(region,12288,0) {
                                             Err(e)=>{d=tls.destroy(move session);status=3}
-                                            Ok(buffer)=>{(next,data,code)=exchange(move session,move r,id,move buffer,body,offer,now+5000);r=move next;answer=data}
+                                            Ok(buffer)=>{(next,data,code)=exchange(move session,move r,id,move buffer,body,offer,active,deadline);r=move next;answer=data}
                                         }
                                         freed=memory.close(move region)
                                     }
@@ -222,6 +236,7 @@ pub fn serve(owner:net.Reactor,body:View<u8>,offer:View<u8>)->Reply:io,alloc {
                 if status!=0||answer.len!=0 {break}
             }
         }
+        if active {break}
     }
     return Reply(move r,answer,status)
 }

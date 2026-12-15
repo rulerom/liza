@@ -25,7 +25,7 @@ fn serve(owner:net.Reactor,body:View<u8>)->u32:io,alloc {
         if code!=0 {status=code;break}
         data=answer.data
         if rtc.answer(view data[0..answer.len])!=0 {
-            result=stream(config)
+            (listener,result)=stream(config,move r,body);r=move listener
             if result!=0 {log=console.err_bytes(b"Camera session error ");value=console.err_u64(u64(result));line=console.err_bytes(b"\n")}
         }
         closed=rtc.close()
@@ -120,7 +120,9 @@ fn packet(borrow mut seq:Counter,payload:View<u8>,stamp:u32,marker:bool)->bool:i
     seq.value=u16.wrap(u32(seq.value)+1)
     return rtc.send(view out[0..12+payload.len])!=0
 }
-fn pump(owner:net.Reactor,initial:rtsp.tcp.Client,url:can.text.Value)->u32:io,alloc {
+struct StreamResult {listener:net.Reactor;code:u32}
+fn pump(owner:net.Reactor,initial:rtsp.tcp.Client,url:can.text.Value,https:net.Reactor,body:View<u8>)->StreamResult:io,alloc {
+    var listener=move https;var check_due:u64=0
     var r=move owner;var client=move initial
     b=can.text.empty();empty=rtsp.sdp.Nal([0;256],0)
     var state=State(0,0,false,0,0,b,url,b,rtsp.sdp.Video(0,b,b,empty,empty,0,0),0)
@@ -131,6 +133,10 @@ fn pump(owner:net.Reactor,initial:rtsp.tcp.Client,url:can.text.Value)->u32:io,al
         now=clock()
         if now==0||(state.waiting&&now>=state.camera_due) {code=21;break}
         if state.camera_phase==8 {break}
+        if now>=check_due {
+            listener=camera.https.busy(move listener,body)
+            check_due=clock()+50
+        }
         if rtc.state()!=1&&state.camera_phase!=7 {
             if state.session.length==0 {break}
             if !state.waiting {state.camera_phase=7}
@@ -185,31 +191,33 @@ fn pump(owner:net.Reactor,initial:rtsp.tcp.Client,url:can.text.Value)->u32:io,al
     }
     remaining=rtsp.tcp.close(move client,move r)
     closed=net.reactor_close(move remaining)
-    return code
+    return StreamResult(move listener,code)
 }
-fn stream(config:Source)->u32:io,alloc {
+fn stream(config:Source,https:net.Reactor,body:View<u8>)->StreamResult:io,alloc {
+    var listener=move https
     deadline=clock()+10000
     match net.reactor_create(0,1) {
-        Err(e)=>{return 30}
+        Err(e)=>{return StreamResult(move listener,30)}
         Ok(r)=>{
             while rtc.state()!=1 {
                 now=clock()
-                if now==0||now>=deadline||rtc.state()==2 {closed=net.reactor_close(move r);return 31}
+                if now==0||now>=deadline||rtc.state()==2 {closed=net.reactor_close(move r);return StreamResult(move listener,31)}
+                listener=camera.https.busy(move listener,body)
                 polled=net.reactor_poll(r,25)
             }
             match net.reactor_connect_at(r,config.address) {
-                Err(e)=>{closed=net.reactor_close(move r);return 32}
+                Err(e)=>{closed=net.reactor_close(move r);return StreamResult(move listener,32)}
                 Ok(id)=>{
                     match memory.create(8192) {
-                        Err(e)=>{closed=net.reactor_close(move r);return 33}
+                        Err(e)=>{closed=net.reactor_close(move r);return StreamResult(move listener,33)}
                         Ok(region)=>{
                             var status:u32=0
                             match memory.alloc<u8>(region,4096,0) {
                                 Err(e)=>{closed=net.reactor_close(move r);status=34}
-                                Ok(buffer)=>{status=pump(move r,rtsp.tcp.create(id,move buffer),config.url)}
+                                Ok(buffer)=>{(next,result)=pump(move r,rtsp.tcp.create(id,move buffer),config.url,move listener,body);listener=move next;status=result}
                             }
                             freed=memory.close(move region)
-                            return status
+                            return StreamResult(move listener,status)
                         }
                     }
                 }

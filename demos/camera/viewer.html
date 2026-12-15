@@ -58,6 +58,7 @@ async function start(){
   };
   peer.ondatachannel=event=>{session.control=event.channel};
   const offer=await fetch('/offer',{headers,signal,cache:'no-store'});
+  if(offer.status===409) return stop('Камера занята. Отключите просмотр в другой вкладке и повторите попытку.');
   if(!offer.ok) throw Error('Offer HTTP '+offer.status);
   await peer.setRemoteDescription({type:'offer',sdp:await offer.text()});
   await peer.setLocalDescription(await peer.createAnswer());
@@ -70,6 +71,7 @@ async function start(){
   }
   const response=await fetch('/answer',{method:'POST',signal,
     headers:{...headers,'Content-Type':'application/sdp'},body:peer.localDescription.sdp});
+  if(response.status===409) return stop('Камера уже открыта в другой вкладке.');
   if(response.status!==202) throw Error('Answer HTTP '+response.status);
 }
 button.onclick=()=>{

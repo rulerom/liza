@@ -39,7 +39,7 @@ async function watch(){
   const {targetId}=await call('Target.createTarget',{url:'about:blank'});
   const {sessionId}=await call('Target.attachToTarget',{targetId,flatten:true});
   async function run(expression){
-    const result=await call('Runtime.evaluate',{expression,returnByValue:true},sessionId);
+    const result=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true},sessionId);
     if(result.exceptionDetails) throw Error(result.exceptionDetails.text);
     return result.result.value;
   }
@@ -56,6 +56,16 @@ async function watch(){
     console.log(status,width,frames);
     if(width && frames>0) first??=frames;
     if(width && frames>=first+15){
+      const codes=await run(`(async()=>{
+        const page=await fetch('/',{cache:'no-store',signal:AbortSignal.timeout(2500)});
+        const offer=await fetch('/offer',{headers:{'X-Liza-Viewer':'1'},signal:AbortSignal.timeout(2500)});
+        return [page.status,offer.status];
+      })()`);
+      console.log('Concurrent GET / and /offer',codes);
+      if(codes?.[0]!==200 || codes?.[1]!==409) throw Error('Active session blocked HTTPS');
+      await delay(500);
+      if(await run('document.querySelector("video").getVideoPlaybackQuality().totalVideoFrames')<=frames)
+        throw Error('Video stalled during concurrent requests');
       await run('document.querySelector("button").click()');
       await delay(500);
       await call('Target.closeTarget',{targetId});
