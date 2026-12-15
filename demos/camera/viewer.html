@@ -13,16 +13,38 @@ small{color:#97b1c9;letter-spacing:.1em}
 video{display:block;width:100%;aspect-ratio:16/9;background:#080b10;border:1px solid #334053;border-radius:16px;margin:12px 0 22px}
 button{background:#88edcb;color:#072e29;font:inherit;font-weight:600;padding:11px 20px;border:0;border-radius:10px;cursor:pointer}
 output{color:#bdcfdf}
+aside{display:flex;flex-wrap:wrap;gap:8px 18px;font-size:14px;color:#a6bad2;margin:0 0 18px}
+#streams{color:#88edcb;font-weight:600}
+#warning{color:#ffcb85;font-size:14px}
 </style>
 <main>
 <header><h1>Камера</h1><small>LIZA / WEBRTC</small></header>
+<aside><span id="streams">Потоки · …</span><span id="budget"></span><span id="pending"></span></aside>
 <video autoplay playsinline muted controls aria-label="Видео с камеры"></video>
 <footer><output aria-live="polite">Готово к подключению</output><button>Подключиться</button></footer>
+<p id="warning" role="status"></p>
 </main>
 <script type="module">
 const video=document.querySelector('video'), status=document.querySelector('output'), button=document.querySelector('button');
 const headers={'X-Liza-Viewer':'1'};
 let current;
+async function refresh(){
+  const streams=document.querySelector('#streams');
+  try {
+    const response=await fetch('/stats',{cache:'no-store',signal:AbortSignal.timeout(3500)});
+    if(!response.ok) throw Error();
+    const data=await response.json();
+    streams.textContent='Потоки · '+data.active+' из '+data.limit;
+    document.querySelector('#pending').textContent=data.pending?'Подключаются · '+data.pending:'';
+    document.querySelector('#budget').textContent='Лимит · '+data.mbps+' Мбит/с суммарно';
+    document.querySelector('#warning').textContent=data.shed?'Отключений из-за лимита трафика с момента запуска · '+data.shed:'';
+  }catch{
+    streams.textContent='Статистика недоступна';
+    document.querySelector('#pending').textContent='';
+  }
+  setTimeout(refresh,2000);
+}
+refresh();
 function stop(message) {
   const session=current;
   current=null;
@@ -56,9 +78,19 @@ async function start(){
       if(current===session){clearTimeout(session.timer);status.textContent='Прямой эфир'}
     };
   };
-  peer.ondatachannel=event=>{session.control=event.channel};
-  const offer=await fetch('/offer',{headers,signal,cache:'no-store'});
-  if(offer.status===409) return stop('Камера занята. Отключите просмотр в другой вкладке и повторите попытку.');
+  peer.ondatachannel=event=>{
+    session.control=event.channel;
+    event.channel.onclose=()=>{if(current===session) stop('Просмотр завершён сервером')};
+  };
+  let offer;
+  for(let i=0;i<10;i++){
+    offer=await fetch('/offer',{headers,signal,cache:'no-store'});
+    if(offer.status!==503) break;
+    await new Promise(resolve=>setTimeout(resolve,200));
+  }
+  if(current!==session) return;
+  if(offer.status===429) return stop('Достигнут лимит зрителей. Попробуйте позже.');
+  const token=offer.headers.get('X-Liza-Offer');
   if(!offer.ok) throw Error('Offer HTTP '+offer.status);
   await peer.setRemoteDescription({type:'offer',sdp:await offer.text()});
   await peer.setLocalDescription(await peer.createAnswer());
@@ -70,8 +102,8 @@ async function start(){
     });
   }
   const response=await fetch('/answer',{method:'POST',signal,
-    headers:{...headers,'Content-Type':'application/sdp'},body:peer.localDescription.sdp});
-  if(response.status===409) return stop('Камера уже открыта в другой вкладке.');
+    headers:{...headers,'Content-Type':'application/sdp','X-Liza-Offer':token},body:peer.localDescription.sdp});
+  if(current!==session) return;
   if(response.status!==202) throw Error('Answer HTTP '+response.status);
 }
 button.onclick=()=>{

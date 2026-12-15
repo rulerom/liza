@@ -1,4 +1,4 @@
-"""Build the one-viewer demo with a fixed, application-local native ABI."""
+"""Build the fanout demo with a fixed, application-local native ABI."""
 from pathlib import Path
 import argparse
 import subprocess
@@ -13,8 +13,9 @@ from liza.ir import lower
 from liza.backend import llvm
 from liza.stdlib import link_flags
 
-ABI = {'offer': None, 'octet': 'u32', 'answer': 'View<u8>', 'send': 'View<u8>',
-       'state': None, 'close': None}
+ABI = {'offer': ('u32',), 'octet': ('u32',), 'answer': ('View<u8>',),
+       'send': ('u32', 'View<u8>'), 'state': (), 'close': (), 'count': (),
+       'reserve': (), 'shed': ('u32',), 'drop': ('u32',)}
 
 
 def binding(fn, lines):
@@ -22,13 +23,19 @@ def binding(fn, lines):
     if not name.startswith('rtc.'):
         return False
     op = name[4:]
-    arg = ABI[op]
-    ctype, params, args = ('i32', 'i32 %i', 'i32 %i') if arg else ('', '', '')
-    unpack = []
-    if arg == 'View<u8>':
-        ctype, params, args = 'ptr, i32', '{ ptr, i32 } %v', 'ptr %p, i32 %n'
-        unpack = ['  %p = extractvalue { ptr, i32 } %v, 0',
-                  '  %n = extractvalue { ptr, i32 } %v, 1']
+    params, types, args, unpack = [], [], [], []
+    for arg in ABI[op]:
+        if arg == 'u32':
+            params.append('i32 %i')
+            types.append('i32')
+            args.append('i32 %i')
+        else:
+            params.append('{ ptr, i32 } %v')
+            types.extend(['ptr', 'i32'])
+            args.extend(['ptr %p', 'i32 %n'])
+            unpack = ['  %p = extractvalue { ptr, i32 } %v, 0',
+                      '  %n = extractvalue { ptr, i32 } %v, 1']
+    ctype, params, args = (', '.join(a) for a in (types, params, args))
     lines.extend([f'declare i32 @camera_{op}({ctype})',
                   f'define internal i32 @liza_{name}({params}) {{', *unpack,
                   f'  %result = call i32 @camera_{op}({args})', '  ret i32 %result', '}'])
@@ -37,7 +44,7 @@ def binding(fn, lines):
 
 def compile_demo():
     examples = ROOT / 'examples'
-    signatures = [Function(Token('rtc.'+op, 1, 1), [(Token('value', 1, 1), arg)] if arg else [],
+    signatures = [Function(Token('rtc.'+op, 1, 1), [(Token(f'p{i}', 1, 1), t) for i,t in enumerate(arg)],
                            [], 'u32', 'io,alloc') for op, arg in ABI.items()]
     program = load_program(examples / 'apps/camera_webrtc.liza', examples, native_namespaces=('rtc',))
     module = lower(program, native_signatures=signatures)

@@ -35,7 +35,7 @@ function call(method,params={},sessionId){
     chrome.stdio[3].write(JSON.stringify({id,method,params,sessionId})+'\0');
   });
 }
-async function watch(){
+async function tab(){
   const {targetId}=await call('Target.createTarget',{url:'about:blank'});
   const {sessionId}=await call('Target.attachToTarget',{targetId,flatten:true});
   async function run(expression){
@@ -48,37 +48,60 @@ async function watch(){
     await delay(200);
     if(await run('!!document.querySelector("button")')) break;
   }
-  await run('document.querySelector("button").click()');
-  let first;
-  for(let i=0;i<21;i++){
-    await delay(1000);
-    const [status,width,frames]=await run('[document.querySelector("output").textContent,document.querySelector("video").videoWidth,document.querySelector("video").getVideoPlaybackQuality().totalVideoFrames]');
-    console.log(status,width,frames);
-    if(width && frames>0) first??=frames;
-    if(width && frames>=first+15){
-      const codes=await run(`(async()=>{
-        const page=await fetch('/',{cache:'no-store',signal:AbortSignal.timeout(2500)});
-        const offer=await fetch('/offer',{headers:{'X-Liza-Viewer':'1'},signal:AbortSignal.timeout(2500)});
-        return [page.status,offer.status];
-      })()`);
-      console.log('Concurrent GET / and /offer',codes);
-      if(codes?.[0]!==200 || codes?.[1]!==409) throw Error('Active session blocked HTTPS');
-      await delay(500);
-      if(await run('document.querySelector("video").getVideoPlaybackQuality().totalVideoFrames')<=frames)
-        throw Error('Video stalled during concurrent requests');
-      await run('document.querySelector("button").click()');
-      await delay(500);
-      await call('Target.closeTarget',{targetId});
+  return {
+    run,
+    click:()=>run('document.querySelector("button").click()'),
+    stats:()=>run("fetch('/stats').then(r=>r.json())"),
+    frames:()=>run('document.querySelector("video").getVideoPlaybackQuality().totalVideoFrames'),
+    status:()=>run('document.querySelector("output").textContent')
+  };
+}
+async function progress(viewer){
+  const first=await viewer.frames();
+  for(let i=0;i<24;i++){
+    await delay(800);
+    const frames=await viewer.frames();
+    if(frames>=first+15){
+      console.log(await viewer.status(),first,frames,await viewer.stats());
       return;
     }
   }
-  throw Error('Video did not progress');
+  throw Error('Playback failed: '+await viewer.status());
+}
+async function exercise(){
+  const a=await tab();
+  const baseline=await a.stats();
+  console.log('Initial',baseline);
+  await a.click();
+  await progress(a);
+  const b=await tab();
+  await b.click();
+  await Promise.all([progress(a),progress(b)]);
+  const both=await a.stats();
+  if(both.active<2 || both.active>both.limit) throw Error('Unexpected viewer count');
+  if(both.limit===2){
+    const c=await tab();
+    await c.click();
+    await delay(1000);
+    if(!(await c.status()).includes('лимит')) throw Error('Missing admission limit');
+    console.log('Third viewer rejected');
+  }
+  await b.click();
+  await delay(1000);
+  await progress(a);
+  if((await a.stats()).active!==both.active-1) throw Error('Slot not released');
+  await b.click();
+  await progress(b);
+  await a.click();
+  await b.click();
+  await delay(1000);
+  console.log('Final',await a.stats());
 }
 let timer;
 try{
   await Promise.race([
-    (async()=>{await watch();await delay(1500);await watch()})(),
-    new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Timeout')),60000)}),
+    exercise(),
+    new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Timeout')),90000)}),
     exited.then(()=>{throw Error('Chrome exited')})
   ]);
 } finally {

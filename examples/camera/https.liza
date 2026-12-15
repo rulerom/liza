@@ -57,7 +57,7 @@ fn answer_length(data:View<u8>)->u32 {
         }
     }
 }
-fn exchange(session:tls.Session,r:net.Reactor,id:net.Connection,storage:memory.Buffer<u8>,page_data:View<u8>,offer:View<u8>,busy:bool,deadline:u64)->Reply:io,alloc {
+fn exchange(session:tls.Session,r:net.Reactor,id:net.Connection,storage:memory.Buffer<u8>,page_data:View<u8>,offer:View<u8>,stats:View<u8>,deadline:u64)->Reply:io,alloc {
     var input=move storage
     var failure:Option<TlsError> =None
     var state:u32=0;var done=false
@@ -65,7 +65,7 @@ fn exchange(session:tls.Session,r:net.Reactor,id:net.Connection,storage:memory.B
     var tcp_eof=false;var write_blocked=false;var plaintext_blocked=false;var work_since_poll:u32=0
     var request=httpws.bytes.empty()
     var answer=httpws.bytes.empty()
-    var expected:u32=0
+    var expected:u32=0;var offered:u32=0
     var replying=false;var offset:u32=0
     var response=b"HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
     while !done {
@@ -104,14 +104,27 @@ fn exchange(session:tls.Session,r:net.Reactor,id:net.Connection,storage:memory.B
                                 if n>=4&&b==10&&request.data[n-2]==13&&request.data[n-3]==10&&request.data[n-4]==13 {
                                     line=request.data
                                     if httpws.bytes.equal(view line[0..n],0,16,b"GET / HTTP/1.1\r\n",false) {response=page_data}
-                                    else if busy&&(rtsp.bytes.prefix(view line[0..n],b"GET /offer HTTP/1.1\r\n")||rtsp.bytes.prefix(view line[0..n],b"POST /answer HTTP/1.1\r\n")) {
-                                        response=b"HTTP/1.1 409 Conflict\r\nCache-Control: no-store\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-                                    }
-                                    else if offer.len!=0&&field_equals(view line[0..n],b"X-Liza-Viewer",b"1") {
-                                        if rtsp.bytes.prefix(view line[0..n],b"GET /offer HTTP/1.1\r\n") {response=offer}
-                                        else {
+                                    else if stats.len!=0&&rtsp.bytes.prefix(view line[0..n],b"GET /stats HTTP/1.1\r\n") {response=stats}
+                                    else if stats.len!=0&&field_equals(view line[0..n],b"X-Liza-Viewer",b"1") {
+                                        if rtsp.bytes.prefix(view line[0..n],b"GET /offer HTTP/1.1\r\n") {
+                                            if offer.len==0 {response=b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"}
+                                            else {response=offer;offered=4}
+                                        } else {
                                             expected=answer_length(view line[0..n])
-                                            if expected!=0 {continue}
+                                            if expected!=0 {
+                                                match rtsp.bytes.field(view line[0..n],b"X-Liza-Offer") {
+                                                    Err(e)=>{expected=0}
+                                                    Ok(v)=>{
+                                                        if v.length==32 {
+                                                            token=v.bytes
+                                                            copied=httpws.bytes.append(borrow mut answer,view token[0..32])
+                                                            expected=expected+32
+                                                            continue
+                                                        }
+                                                        expected=0
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                     replying=true;break
@@ -190,17 +203,13 @@ fn exchange(session:tls.Session,r:net.Reactor,id:net.Connection,storage:memory.B
     released=memory.release(move input)
     destroyed=tls.destroy(move session)
     if answer.len!=expected {answer.len=0}
-    return Reply(move r,answer,0)
+    return Reply(move r,answer,offered)
 }
 pub fn serve(owner:net.Reactor,body:View<u8>,offer:View<u8>)->Reply:io,alloc {
-    return dispatch(move owner,body,offer,false)
+    return dispatch(move owner,body,offer,b"")
 }
-// While streaming, try a single accept without waiting for a browser.
-pub fn busy(owner:net.Reactor,body:View<u8>)->net.Reactor:io,alloc {
-    (next,unused,status)=dispatch(move owner,body,b"",true)
-    return move next
-}
-fn dispatch(owner:net.Reactor,body:View<u8>,offer:View<u8>,active:bool)->Reply:io,alloc {
+pub fn dispatch(owner:net.Reactor,body:View<u8>,offer:View<u8>,stats:View<u8>)->Reply:io,alloc {
+    active=stats.len!=0
     var r=move owner
     var answer=httpws.bytes.empty()
     var status:u32=0
@@ -223,7 +232,7 @@ fn dispatch(owner:net.Reactor,body:View<u8>,offer:View<u8>,active:bool)->Reply:i
                                     Ok(region)=>{
                                         match memory.alloc<u8>(region,12288,0) {
                                             Err(e)=>{d=tls.destroy(move session);status=3}
-                                            Ok(buffer)=>{(next,data,code)=exchange(move session,move r,id,move buffer,body,offer,active,deadline);r=move next;answer=data}
+                                            Ok(buffer)=>{(next,data,code)=exchange(move session,move r,id,move buffer,body,offer,stats,deadline);r=move next;answer=data;status=code}
                                         }
                                         freed=memory.close(move region)
                                     }

@@ -1,3 +1,4 @@
+import camera.budget
 import camera.https
 import httpws.bytes
 import rtsp.tcp
@@ -8,31 +9,87 @@ import rtsp.bridge
 import rtsp.config
 import can.text
 
-fn serve(owner:net.Reactor,body:View<u8>)->u32:io,alloc {
+struct Hub {
+    limit:u32;mbps:u32;connected:u32;started:u32
+    meter:camera.budget.Meter;offer:httpws.bytes.Wire
+}
+fn count(mask:u32)->u32 {
+    var bits=mask;var total:u32=0
+    while bits!=0 {total=total+(bits&1);bits=bits>>1}
+    return total
+}
+fn decimal(borrow mut wire:httpws.bytes.Wire,n:u32)->bool {
+    var value=n;var digits:[u8;10]=[0;10];var pos:u32=10
+    while true {
+        pos=pos-1;digits[pos]=48+u8(value%10);value=value/10
+        if value==0 {break}
+    }
+    return httpws.bytes.append(borrow mut wire,view digits[pos..10])
+}
+fn stats(active:u32,used:u32,limit:u32,mbps:u32,shed:u32)->httpws.bytes.Wire {
+    var w=httpws.bytes.empty()
+    a=httpws.bytes.append(borrow mut w,b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n{\"active\":")
+    b=decimal(borrow mut w,active)
+    c=httpws.bytes.append(borrow mut w,b",\"pending\":")
+    d=decimal(borrow mut w,used-active)
+    e=httpws.bytes.append(borrow mut w,b",\"limit\":")
+    f=decimal(borrow mut w,limit)
+    g=httpws.bytes.append(borrow mut w,b",\"mbps\":")
+    h=decimal(borrow mut w,mbps)
+    i=httpws.bytes.append(borrow mut w,b",\"shed\":")
+    j=decimal(borrow mut w,shed)
+    k=httpws.bytes.put(borrow mut w,125)
+    return w
+}
+struct Tick {listener:net.Reactor;hub:Hub}
+fn tick(initial:Hub,owner:net.Reactor,body:View<u8>)->Tick:io,alloc {
+    var hub=initial
+    hub.connected=rtc.state()
+    hub.started=hub.started&hub.connected
+    used=rtc.count()
+    if used<hub.limit&&hub.offer.len==0 {
+        length=rtc.offer(hub.limit)
+        if length>32 {
+            var wire=httpws.bytes.empty()
+            header=httpws.bytes.append(borrow mut wire,b"HTTP/1.1 200 OK\r\nContent-Type: application/sdp\r\nCache-Control: no-store\r\nConnection: close\r\nX-Liza-Offer: ")
+            var i:u32=0
+            while i<length {
+                if i==32 {separator=httpws.bytes.append(borrow mut wire,b"\r\n\r\n")}
+                added=httpws.bytes.put(borrow mut wire,u8(rtc.octet(i)));i=i+1
+            }
+            hub.offer=wire
+        }
+    }
+    info=stats(count(hub.started),used,hub.limit,hub.mbps,hub.meter.shed)
+    raw=info.data;bytes=hub.offer.data
+    var offer=view bytes[0..hub.offer.len]
+    if used>=hub.limit {offer=b"HTTP/1.1 429 Too Many Requests\r\nCache-Control: no-store\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"}
+    (next,answer,code)=camera.https.dispatch(move owner,body,offer,view raw[0..info.len])
+    if code==4&&used<hub.limit {reserved=rtc.reserve();hub.offer.len=0}
+    if answer.len!=0 {data=answer.data;accepted=rtc.answer(view data[0..answer.len])}
+    return Tick(move next,hub)
+}
+
+fn serve(owner:net.Reactor,body:View<u8>,limit:u32,mbps:u32)->u32:io,alloc {
     var config=Source(can.text.empty(),net.ipv4(127,0,0,1,1))
     match source() {Err(e)=>{closed=net.reactor_close(move owner);log=console.errln("Expected rtsp://IPv4[:port]/path in camera.url");return 2} Ok(v)=>{config=v}}
     var r=move owner
-    var status:u32=0
+    var hub=Hub(limit,mbps,0,0,camera.budget.create(mbps,clock()),httpws.bytes.empty())
     while true {
-        length=rtc.offer()
-        if length==0 {log=console.errln("WebRTC offer failed");status=3;break}
-        var wire=httpws.bytes.empty()
-        header=httpws.bytes.append(borrow mut wire,b"HTTP/1.1 200 OK\r\nContent-Type: application/sdp\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n")
-        var i:u32=0
-        while i<length {added=httpws.bytes.put(borrow mut wire,u8(rtc.octet(i)));i=i+1}
-        offer=wire.data
-        (next,answer,code)=camera.https.serve(move r,body,view offer[0..wire.len]);r=move next
-        if code!=0 {status=code;break}
-        data=answer.data
-        if rtc.answer(view data[0..answer.len])!=0 {
-            (listener,result)=stream(config,move r,body);r=move listener
-            if result!=0 {log=console.err_bytes(b"Camera session error ");value=console.err_u64(u64(result));line=console.err_bytes(b"\n")}
+        match net.reactor_poll(r,50) {Err(e)=>{break} Ok(n)=>{}}
+        (next,updated)=tick(hub,move r,body);r=move next;hub=updated
+        if hub.connected!=0 {
+            (listener,result,after)=stream(config,move r,body,hub);r=move listener;hub=after
+            if result!=0 {
+                log=console.err_bytes(b"Camera session error ");value=console.err_u64(u64(result));line=console.err_bytes(b"\n")
+                reset=rtc.close();hub.offer.len=0;hub.connected=0
+            }
+            hub.started=0
         }
-        closed=rtc.close()
     }
     dropped=rtc.close()
     closed=net.reactor_close(move r)
-    return status
+    return 3
 }
 struct Source {url:can.text.Value;address:net.Address}
 fn source()->Result<Source,u32>:io {
@@ -107,7 +164,7 @@ fn clock()->u64:io {match net.monotonic_ms() {Err(e)=>{return 0} Ok(n)=>{return 
 
 // Strip camera-specific extensions and use the PT and SSRC advertised in SDP.
 struct Counter {value:u16}
-fn packet(borrow mut seq:Counter,payload:View<u8>,stamp:u32,marker:bool)->bool:io,alloc {
+fn packet(borrow mut hub:Hub,now:u64,borrow mut seq:Counter,payload:View<u8>,stamp:u32,marker:bool)->bool:io,alloc {
     if payload.len==0||payload.len>4084 {return false}
     var out:[u8;4096]=[0;4096]
     out[0]=128;out[1]=102;if marker {out[1]=230}
@@ -118,10 +175,30 @@ fn packet(borrow mut seq:Counter,payload:View<u8>,stamp:u32,marker:bool)->bool:i
     i=0
     while i<payload.len {out[12+i]=payload[i];i=i+1}
     seq.value=u16.wrap(u32(seq.value)+1)
-    return rtc.send(view out[0..12+payload.len])!=0
+    length=12+payload.len
+    copies=count(hub.started)
+    allowed=camera.budget.admit(borrow mut hub.meter,now,length,copies)
+    while count(hub.started)>allowed {
+        removed=rtc.shed(hub.started)
+        if removed==0 {return false}
+        hub.meter.shed=hub.meter.shed+1
+        hub.started=hub.started^removed
+        hub.connected=hub.connected^removed
+    }
+    var slot:u32=0
+    while slot<hub.limit {
+        bit:u32=1<<slot
+        if (hub.started&bit)!=0&&rtc.send(slot,view out[0..length])==0 {
+            dropped=rtc.drop(slot)
+            hub.started=hub.started^bit;hub.connected=hub.connected^bit
+        }
+        slot=slot+1
+    }
+    return true
 }
-struct StreamResult {listener:net.Reactor;code:u32}
-fn pump(owner:net.Reactor,initial:rtsp.tcp.Client,url:can.text.Value,https:net.Reactor,body:View<u8>)->StreamResult:io,alloc {
+struct StreamResult {listener:net.Reactor;code:u32;hub:Hub}
+fn pump(owner:net.Reactor,initial:rtsp.tcp.Client,url:can.text.Value,https:net.Reactor,body:View<u8>,start_hub:Hub)->StreamResult:io,alloc {
+    var hub=start_hub
     var listener=move https;var check_due:u64=0
     var r=move owner;var client=move initial
     b=can.text.empty();empty=rtsp.sdp.Nal([0;256],0)
@@ -134,10 +211,10 @@ fn pump(owner:net.Reactor,initial:rtsp.tcp.Client,url:can.text.Value,https:net.R
         if now==0||(state.waiting&&now>=state.camera_due) {code=21;break}
         if state.camera_phase==8 {break}
         if now>=check_due {
-            listener=camera.https.busy(move listener,body)
-            check_due=clock()+50
+            (https_next,new_hub)=tick(hub,move listener,body);listener=move https_next;hub=new_hub
+            check_due=clock()+25
         }
-        if rtc.state()!=1&&state.camera_phase!=7 {
+        if hub.connected==0&&state.camera_phase!=7 {
             if state.session.length==0 {break}
             if !state.waiting {state.camera_phase=7}
         }
@@ -180,44 +257,39 @@ fn pump(owner:net.Reactor,initial:rtsp.tcp.Client,url:can.text.Value,https:net.R
                 action=rtsp.bridge.inspect(bridge,view bytes[0..frame.length])
                 bridge=action.state
                 if !action.send {continue}
-                if action.parameters {
+                if action.parameters||(action.idr&&hub.started!=hub.connected) {
+                    hub.started=hub.connected
                     sps=state.video.sps.bytes;pps=state.video.pps.bytes
-                    if !packet(borrow mut sequence,view sps[0..state.video.sps.length],action.timestamp,false) {code=27;break}
-                    if !packet(borrow mut sequence,view pps[0..state.video.pps.length],action.timestamp,false) {code=27;break}
+                    if !packet(borrow mut hub,now,borrow mut sequence,view sps[0..state.video.sps.length],action.timestamp,false) {code=27;break}
+                    if !packet(borrow mut hub,now,borrow mut sequence,view pps[0..state.video.pps.length],action.timestamp,false) {code=27;break}
                 }
-                if !packet(borrow mut sequence,view bytes[action.offset..action.offset+action.length],action.timestamp,action.marker) {code=27;break}
+                if !packet(borrow mut hub,now,borrow mut sequence,view bytes[action.offset..action.offset+action.length],action.timestamp,action.marker) {code=27;break}
             }
         }
     }
     remaining=rtsp.tcp.close(move client,move r)
     closed=net.reactor_close(move remaining)
-    return StreamResult(move listener,code)
+    return StreamResult(move listener,code,hub)
 }
-fn stream(config:Source,https:net.Reactor,body:View<u8>)->StreamResult:io,alloc {
+fn stream(config:Source,https:net.Reactor,body:View<u8>,start_hub:Hub)->StreamResult:io,alloc {
+    var hub=start_hub
     var listener=move https
-    deadline=clock()+10000
     match net.reactor_create(0,1) {
-        Err(e)=>{return StreamResult(move listener,30)}
+        Err(e)=>{return StreamResult(move listener,30,hub)}
         Ok(r)=>{
-            while rtc.state()!=1 {
-                now=clock()
-                if now==0||now>=deadline||rtc.state()==2 {closed=net.reactor_close(move r);return StreamResult(move listener,31)}
-                listener=camera.https.busy(move listener,body)
-                polled=net.reactor_poll(r,25)
-            }
             match net.reactor_connect_at(r,config.address) {
-                Err(e)=>{closed=net.reactor_close(move r);return StreamResult(move listener,32)}
+                Err(e)=>{closed=net.reactor_close(move r);return StreamResult(move listener,32,hub)}
                 Ok(id)=>{
                     match memory.create(8192) {
-                        Err(e)=>{closed=net.reactor_close(move r);return StreamResult(move listener,33)}
+                        Err(e)=>{closed=net.reactor_close(move r);return StreamResult(move listener,33,hub)}
                         Ok(region)=>{
                             var status:u32=0
                             match memory.alloc<u8>(region,4096,0) {
                                 Err(e)=>{closed=net.reactor_close(move r);status=34}
-                                Ok(buffer)=>{(next,result)=pump(move r,rtsp.tcp.create(id,move buffer),config.url,move listener,body);listener=move next;status=result}
+                                Ok(buffer)=>{(next,result,after)=pump(move r,rtsp.tcp.create(id,move buffer),config.url,move listener,body,hub);listener=move next;hub=after;status=result}
                             }
                             freed=memory.close(move region)
-                            return StreamResult(move listener,status)
+                            return StreamResult(move listener,status,hub)
                         }
                     }
                 }
@@ -226,14 +298,34 @@ fn stream(config:Source,https:net.Reactor,body:View<u8>)->StreamResult:io,alloc 
     }
 }
 
+fn option(index:u32,maximum:u32)->u32:io {
+    match cli.arg(index) {
+        None=>{return 0}
+        Some(arg)=>{
+            var digits:[u8;4]=[0;4];var n:u32=0
+            while n<4 {
+                match cli.ascii_at(arg,n) {
+                    None=>{break}
+                    Some(c)=>{if c==0 {break};digits[n]=c;n=n+1}
+                }
+            }
+            if n==4 {return 0}
+            match rtsp.bytes.number(view digits[0..n],maximum) {Err(e)=>{return 0} Ok(value)=>{return value}}
+        }
+    }
+}
 fn main()->u32:io,alloc {
     var address=net.ipv4(127,0,0,1,18443)
-    if cli.count()!=1 {
-        if cli.count()!=2 {return 2}
-        match cli.arg(1) {None=>{return 2} Some(arg)=>{
-            if !cli.equals(arg,"--public") {return 2}
-            address=net.ipv4(0,0,0,0,18443)
+    var limit:u32=4;var mbps:u32=12;var i:u32=1
+    while i<cli.count() {
+        match cli.arg(i) {None=>{return 2} Some(arg)=>{
+            if cli.equals(arg,"--public") {address=net.ipv4(0,0,0,0,18443)}
+            else if cli.equals(arg,"--viewers") {i=i+1;limit=option(i,8)}
+            else if cli.equals(arg,"--mbps") {i=i+1;mbps=option(i,999)}
+            else {return 2}
+            if limit==0||mbps==0 {log=console.errln("Expected --viewers 1..8 and --mbps 1..999");return 2}
         }}
+        i=i+1
     }
     match camera.https.page() {
         Err(e)=>{log=console.errln("Missing, empty or oversized index.html");return 2}
@@ -244,7 +336,7 @@ fn main()->u32:io,alloc {
             }
             match net.reactor_create_at(address,1) {
                 Err(e)=>{log=console.errln("Cannot listen on TCP 18443");return 3}
-                Ok(r)=>{bytes=content.data;return serve(move r,view bytes[0..content.len])}
+                Ok(r)=>{bytes=content.data;return serve(move r,view bytes[0..content.len],limit,mbps)}
             }
         }
     }
