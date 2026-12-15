@@ -8,7 +8,7 @@ description: "Общий bounded JSON reader/writer на Liza: owned document, �
 в переданном Buffer. Реализация находится в `liza/stdlib/json_reader.liza` и
 `json_writer.liza`; это код Liza без нового C backend и скрытых аллокаций.
 Существующие [потоковые validator и formatter](json.md) сохраняют свои API.
-CAN-specific поля, сообщения и protocol state принадлежат будущему `can.*`.
+Проверка обязательных полей конкретного протокола остаётся задачей приложения.
 
 ## Документ и владение
 
@@ -128,12 +128,7 @@ python3 -m liza run examples/json_access.liza -O 2
 python3 -m unittest discover -s tests -p 'test_json*.py' -v
 ```
 
-O0/O2 проверяются на Linux/macOS/Windows. Сохранённый
-[корпус VideoGrace](https://videograce.ru/doc/developer/protocol/can-examples.json)
-в `tests/fixtures/can_examples.json` содержит 20 положительных примеров:
-17 CAN-сообщений и 3 административных HTTP body. Приёмка проверяет общий JSON:
-типы/значения всех полей и вложенных элементов, а также output writer.
-Проверка CAN schema и обмен с настоящим сервером в этот этап не входят.
+O0/O2 проверяются на Linux/macOS/Windows. Корпус из 20 документов проверяет типы и значения полей, вложенные элементы и результат записи JSON.
 
 Отрицательные случаи: Missing/null, wrong types, invalid Unicode, escaped key
 aliases, дубликаты, границы чисел, лимиты, порядок writer и неизменность storage

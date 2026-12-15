@@ -32,7 +32,7 @@ process.spawn(executable:Path,command:ProcessCommand)->Result<process.Child,Proc
 
 ## Ожидание и закрытие
 
-В цикле событий используйте `try_wait`. Результат `Ok(None)` означает, что подтверждения завершения пока нет. После `terminate` или `kill` сохраните владельца и дождитесь завершения. На Windows мягкая остановка возвращает `Unsupported`. Если `close(move child)` не удался, извлеките владельца из `ProcessCloseFailure`. [Агент записи](recorder-agent.md).
+В цикле событий используйте `try_wait`. Результат `Ok(None)` означает, что подтверждения завершения пока нет. После `terminate` или `kill` сохраните владельца и дождитесь завершения. На Windows мягкая остановка возвращает `Unsupported`. Если `close(move child)` не удался, извлеките владельца из `ProcessCloseFailure`. [Примеры управления процессом](child-process.md).
 
 ### process.try_wait
 

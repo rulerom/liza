@@ -36,20 +36,12 @@ hide:
 
 ## Приложения на Liza
 
-[Публикатор RTSP](rtp-service-client.md) передаёт видео камеры в конференцию VideoGrace без декодирования H.264.
-
-```mermaid
-flowchart LR
-    Camera["Камера"] -->|RTSP| Publisher["Публикатор на Liza"]
-    CAN["Сервер заданий CAN"] -->|WSS| Publisher
-    Publisher -->|RTP| VG["VideoGrace"]
-```
-
+- [Камера в браузере](camera.md) показывает, как отдать страницу по HTTPS на Liza и подключить видеопоток через MediaMTX и WebRTC.
 - [TCP-прокси](tcp-proxy-operations.md) передаёт данные в обе стороны и ограничивает очереди при медленном чтении.
-- [CAN Echo Worker](can-worker.md) принимает и отменяет задания через защищённое соединение.
-- [Recorder Agent](recorder-agent.md) запускает процесс записи и публикует результат в хранилище.
+- [Маршрутизатор сообщений](message-router.md) управляет очередями нескольких клиентов.
+- [Обработка текста](cli.md) показывает, как разобрать аргументы и прочитать файл по частям.
 
-[Все примеры](reference-programs.md) · [Неделя работы публикатора](can-rtsp-endurance.md) · [Измерения](benchmarks.md)
+[Все примеры](reference-programs.md) · [Измерения](benchmarks.md)
 
 ## Сборка и запуск
 

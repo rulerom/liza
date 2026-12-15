@@ -62,6 +62,16 @@ markdown_extensions:
 extra_css:
   - assets/stylesheets/site.css
 
+# Integration guides stay in the repository.
+exclude_docs: |
+  can-worker.md
+  recorder-agent.md
+  rtp-service-client.md
+  rtsp-client.md
+  rtsp-service-macos.md
+  can-rtsp-endurance.md
+  rtsp-endurance.md
+
 # Research reports keep their existing URLs and are linked from topic indexes.
 not_in_nav: |
   scoped-channel-model.md
@@ -147,6 +157,7 @@ nav:
       - Reactor: reactor.md
       - HTTP и WebSocket: http-websocket.md
       - HTTPS/WSS и TLS: tls-transport.md
+      - Камера в браузере: camera.md
       - Scoped-группы: scoped-groups.md
       - Изолированные исполнители: scoped-workers.md
       - Scoped-канал u32: scoped-channels.md
@@ -157,11 +168,6 @@ nav:
       - Message Router: message-router.md
       - L4 TCP Proxy: tcp-proxy.md
       - Эксплуатация TCP-прокси: tcp-proxy-operations.md
-      - CAN Echo Worker: can-worker.md
-      - Recorder Agent: recorder-agent.md
-      - CAN RTSP Publisher: rtp-service-client.md
-      - Архив · RTSP без CAN: rtsp-client.md
-      - Архив · служба RTSP для macOS: rtsp-service-macos.md
   - API:
       - Справочник: api.md
       - Регионы и буферы: api-memory.md
@@ -175,8 +181,6 @@ nav:
       - Каталог и границы выводов: research.md
       - Измерения производительности: benchmarks.md
       - Этапы проверки программ: verification-pipeline.md
-      - 'CAN RTSP: недельный прогон': can-rtsp-endurance.md
-      - 'Архив RTSP: длительный прогон': rtsp-endurance.md
       - История архитектурных этапов: architecture-history.md
   - Проект:
       - План разработки: roadmap.md

@@ -9,15 +9,6 @@ TCP Proxy Operations, ресурсные структуры, `borrow` / `borrow 
 subviews, владеющий UTF-8 String, StringBuilder и потоковые JSON check/format,
 а также native workers, scoped-сеть с одним или двумя независимыми owners,
 HTTP/WS на Liza и HTTPS/WSS с обязательной проверкой сервера.
-[CAN Echo Worker](can-worker.md) реализован с локальной WSS-приёмкой;
-live-задание `example.echo` завершено с подтверждением результата в админке.
-[CAN RTSP Publisher](rtp-service-client.md) прошёл первую live-проверку
-23 ноября 2026 года: CAN-задание, scoped control, VGB1 и H.264 через RTC
-до браузера. Это экспериментальный CLI, эксплуатационная упаковка ещё впереди.
-[Недельный endurance milestone](can-rtsp-endurance.md) зафиксирован 30 ноября:
-169 ч 51 мин жизни одного процесса, generation 14, активный RTP-тракт.
-Журнал подтверждает 10 регистраций и семь назначений; непрерывная доставка
-видео и отсутствие утечек за неделю этим наблюдением не доказаны.
 Следующий основной рубеж — воспроизводимый [Verified Network Gateway](network-gateway.md).
 
 Номера 0.0.x ниже обозначают исторические этапы, а не единую версию всех
@@ -84,9 +75,6 @@ Milestone означает работающую возможность с опр
 | **SG2/SG3** | [Scoped-группы](scoped-groups.md), команды и единое ожидание TCP/control | Результат после native joins/handback; fail-stop граница |
 | **SG4-A** | [UDP endpoint](sg4-a1-udp.md), [Liza/C RTP workload](sg4-a2-rtp-fanout.md), [collector audit](sg4-a2-collector.md) | Сохранённые измерения и явные ограничения стенда |
 | **SG4-B1/B2** | [Две группы](sg4-b1-multiple-groups.md) и [dual RTP workload](sg4-b2-dual-owners.md) | Изоляция ресурсов/завершения; эффект CPU и UDP queues не разделён |
-| **RTSP endurance · 17 ноября 2026** | [Контрольная точка около семи часов](rtsp-endurance.md) реальной H.264-публикации | Последний снимок первого процесса — 7 ч 25 мин; он перестал наблюдаться до 24 часов. Новая сборка запущена с отдельным журналом; live RTP counters недоступны |
-| **RTSP reconnect** | [Повтор полного RTSP/VG handshake](rtsp-client.md#reconnect) после временных сбоев, bounded backoff и независимый shutdown watcher | Старые ресурсы и media identity не переносятся; процесс uptime больше не означает непрерывность одной сетевой сессии |
-| **CAN RTSP endurance · 30 ноября 2026** | [Один реальный процесс работает более семи суток](can-rtsp-endurance.md) с повторными CAN/RTC-сессиями | PID/start identity и SHA-256 сохранены; 14 попыток CAN, 10 регистраций, семь VGB1 ACK; недельного ряда RSS/FD и измерения доставки зрителю нет |
 
 Эксперименты Verified V0–V4 и Relay проверяют выбранные модели и фрагменты IR.
 Они не доказывают корректность всех новых механизмов языка, сетевого runtime
@@ -251,8 +239,8 @@ HTTPS/WSS и graceful close. Протокольный код общий для p
 
 Приёмка Linux/macOS/Windows включает заполнение обоих BIO, 800 ping и три
 отрицательные мутации I/O scheduling. Это проверка выбранного контракта,
-а не полная верификация OpenSSL, runtime или готового сервиса. DNS, chunked,
-CAN и TLS в scoped-ролях не входят в реализованный срез.
+а не полная верификация OpenSSL, runtime или готового сервиса. DNS, chunked
+и TLS в scoped-ролях не входят в реализованный срез.
 
 ## Дальнейшие рубежи
 

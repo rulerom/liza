@@ -67,23 +67,7 @@ HTTP/1.1 и WebSocket реализованы на Liza поверх Reactor. HTT
 [Выбор сетевой модели](docs/networking.md) · [HTTP/WS](docs/http-websocket.md) ·
 [Сборка HTTPS/WSS и ограничения](docs/tls-transport.md).
 
-Экспериментальный [CAN Echo Worker](docs/can-worker.md) реализует регистрацию,
-heartbeat, одно назначение `example.echo`, отмену и переподключение поверх WSS.
-Есть независимая локальная приёмка и подтверждённое администратором
-завершение `example.echo` на настоящем CAN-сервере. Адрес TCP и имя TLS peer задаются
-раздельно; DNS в язык не добавлен.
-
-[CAN RTSP Publisher](docs/rtp-service-client.md) публикует H.264 из камеры через
-CAN-задание `media.publish.start`, scoped WSS `/control` и connected UDP/VGB1
-в RTC ingress. Видео подтверждено в браузере на настоящем сервере, без
-декодирования и внешнего медиапроцесса. Для нового контракта VideoGrace RTP
-разрешён CAN-сервисам; обычные клиенты используют WebRTC.
-[Прежний пользовательский RTSP-профиль](docs/rtsp-client.md) сохранён отдельно.
-
-[7-day real-world endurance milestone](docs/can-rtsp-endurance.md):
-30 ноября один CAN RTSP процесс достиг 169 ч 51 мин uptime и продолжал
-публиковать RTP после повторных CAN-сессий. Сохранены SHA-256, журнал generations
-и доступные снимки ресурсов; это не измерение непрерывной доставки видео за неделю.
+[Камера в браузере](docs/camera.md) — HTTPS-сервер на Liza и передача RTSP в WebRTC через MediaMTX.
 
 ## Редактор
 
@@ -244,7 +228,7 @@ python3 -m liza build examples/apps/liza_json.liza --project-root examples -o bu
 Для типизированного доступа есть [bounded JSON Reader/Writer](docs/json-access.md):
 owned document с приватными диапазонами, decoded-key lookup, строгие дубликаты,
 целые числа, Unicode decoding и безопасное кодирование в переданный Buffer.
-CAN schema остаётся прикладным слоем.
+Проверка прикладной схемы остаётся прикладным слоем.
 
 ```sh
 python3 -m liza run examples/json_access.liza -O 2
