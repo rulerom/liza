@@ -29,6 +29,16 @@ class LuiTests(unittest.TestCase):
             self.assertEqual(surface[name], signature)
         compile_app(HERE/'contract.liza')
 
+    def test_graphic_and_model(self):
+        module, ir = compile_app()
+        paint = next(f for f in module if f.name == 'lui.paint')
+        self.assertEqual([(p['type'], p['mode']) for p in paint.params],
+                         [('lui.Model', 'readonly'), ('lui.Graphic', 'borrow')])
+        for name in ('hit', 'pointer'):
+            body = ir.split('define i32 @liza_lui.' + name + '(', 1)[1].split('\n}', 1)[0]
+            self.assertNotIn('memmove', body)
+            self.assertNotIn('lui.Caption', body)
+
     def test_driver_is_opt_in(self):
         with self.assertRaises(CompileError):
             load_program(HERE/'counter.liza', HERE)
@@ -55,6 +65,13 @@ class LuiTests(unittest.TestCase):
             src.write_text('import lui\nfn main()->u32 {return 0}\n')
             api.write_text(original.replace('code=luihost.wait(w)', 'code=luihost.destroy(move w)'))
             with self.assertRaisesRegex(CompileError, 'move a borrowed resource'):
+                compile_app(src)
+            api.write_text(original.replace('    // WUI reserves', '    escaped=move g\n    // WUI reserves'))
+            with self.assertRaisesRegex(CompileError, 'move a borrowed resource'):
+                compile_app(src)
+            api.write_text(original.replace('fn initialize(borrow mut m:Model,',
+                                            'fn initialize(borrow mut m:Model,extra:u32,'))
+            with self.assertRaisesRegex(ValueError, 'Incompatible LUI callback lui.initialize'):
                 compile_app(src)
             api.write_text(original + '\npub struct Window {pub address:u32}\n')
             with self.assertRaisesRegex(CompileError, 'native resource conflicts'):
