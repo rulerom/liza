@@ -14,7 +14,10 @@ from liza.backend import llvm
 from liza.stdlib import link_flags
 
 W, U, V = 'lui.Window', 'u32', 'View<u8>'
+G = 'lui.Graphic'
 ABI = {
+    'fill': (U, [G, U, U, U, U, U, U]),
+    'text': (U, [G, U, U, U, U, U, U, U, V]),
     'open': (W, [V, U, U]),
     'ready': (U, [W]),
     'add': (U, [W, U, U, V, U, U, U, U]),
@@ -31,7 +34,7 @@ def binding(fn, lines):
         return False
     op = name.split('.')[1]
     result, args = ABI[op]
-    types = {W: 'ptr', U: 'i32', V: '{ ptr, i32 }'}
+    types = {W: 'ptr', G: 'ptr', U: 'i32', V: '{ ptr, i32 }'}
     params, native, call, unpack = [], [], [], []
     for i, t in enumerate(args):
         arg = f'{types[t]} %a{i}'
@@ -51,10 +54,30 @@ def binding(fn, lines):
     return True
 
 
+def check_callbacks(module):
+    # callbacks.ll calls into Liza directly. Check types and borrow modes before
+    # crossing the opaque pointer boundary, even when LLVM types would match.
+    model = ('lui.Model', 'mutable')
+    scalar = (U, 'value')
+    expected = {
+        'lui.initialize': [model, scalar, scalar],
+        'lui.store': [model] + [scalar]*6 + [(V, 'value')],
+        'lui.pointer': [model, scalar, scalar, scalar],
+        'lui.paint': [('lui.Model', 'readonly'), (G, 'borrow')],
+    }
+    functions = {f.name: f for f in module}
+    for name, signature in expected.items():
+        fn = functions.get(name)
+        if not fn or fn.result_type != U or [(p['type'], p['mode']) for p in fn.params] != signature:
+            raise ValueError(f'Incompatible LUI callback {name}')
+
+
 def compile_app(source=HERE/'counter.liza'):
     program = load_program(source, source.parent, native_namespaces=('luihost',),
-                           native_resources=(W,), native_owners={'luihost': 'lui'})
+                           native_resources=(W, G), native_owners={'luihost': 'lui'})
     for fn in program:
+        if fn.name.text == 'lui.paint':
+            fn.borrowed_params = [1]
         if fn.name.text in BORROW:
             fn.borrowed_params = [0]
     signatures = [
@@ -63,7 +86,8 @@ def compile_app(source=HERE/'counter.liza'):
                  [], ret, 'io,alloc', borrowed_params=[] if op in ('open', 'destroy') else [0])
         for op, (ret, args) in ABI.items()]
     module = lower(program, native_signatures=signatures)
-    return module, llvm(module, native_binding=binding)
+    check_callbacks(module)
+    return module, llvm(module, native_binding=binding) + '\n' + (HERE/'callbacks.ll').read_text()
 
 
 def build(wui, library, output, opt, source, smoke=False):

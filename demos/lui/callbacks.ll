@@ -1,0 +1,23 @@
+; macOS C entry points. Model storage is zero-initialized, naturally aligned
+; and owned by one window. Each callback borrows it only for the call.
+define i64 @lui_model_size() {
+  ret i64 ptrtoint (ptr getelementptr (%struct.lui.Model, ptr null, i32 1) to i64)
+}
+define void @lui_model_init(ptr %m, i32 %w, i32 %h) {
+  call i32 @liza_lui.initialize(ptr %m, i32 %w, i32 %h)
+  ret void
+}
+define i32 @lui_model_store(ptr %m, i32 %kind, i32 %id, i32 %x, i32 %y, i32 %w, i32 %h, ptr %p, i32 %n) {
+  %base = insertvalue {ptr, i32} zeroinitializer, ptr %p, 0
+  %text = insertvalue {ptr, i32} %base, i32 %n, 1
+  %r = call i32 @liza_lui.store(ptr %m, i32 %kind, i32 %id, i32 %x, i32 %y, i32 %w, i32 %h, {ptr, i32} %text)
+  ret i32 %r
+}
+define i32 @lui_model_pointer(ptr %m, i32 %action, i32 %x, i32 %y) {
+  %r = call i32 @liza_lui.pointer(ptr %m, i32 %action, i32 %x, i32 %y)
+  ret i32 %r
+}
+define i32 @lui_model_paint(ptr %m, ptr %graphic) {
+  %r = call i32 @liza_lui.paint(ptr %m, ptr %graphic)
+  ret i32 %r
+}
