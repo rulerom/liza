@@ -43,6 +43,24 @@ pub fn label(w:Window,id:ControlId,text:View<u8>,r:Rect)->Status:io,alloc {
     if !valid(text) {return Status.Failed(Error.Invalid)}
     return status(luihost.add(w,2,id.value,text,r.x,r.y,r.width,r.height))
 }
+// Values returned by read_text are independent snapshots of the UTF-8 bytes.
+pub struct Value {pub bytes:[u8;4096];pub length:u32}
+pub fn input(w:Window,id:ControlId,text:View<u8>,r:Rect)->Status:io,alloc {
+    if !valid(text) {return Status.Failed(Error.Invalid)}
+    return status(luihost.add(w,3,id.value,text,r.x,r.y,r.width,r.height))
+}
+pub fn read_text(w:Window,id:ControlId)->Result<Value,Error>:io,alloc {
+    var value=Value([0;4096],0)
+    code=luihost.read(w,id.value,borrow mut value)
+    match status(code) {
+        Status.Done=>{return Ok(value)}
+        Status.Failed(e)=>{return Err(e)}
+    }
+}
+// Enter in a focused input activates the specified button.
+pub fn default_button(w:Window,id:ControlId)->Status:io,alloc {
+    return status(luihost.add(w,4,id.value,b"",0,0,0,0))
+}
 pub fn set_text(w:Window,id:ControlId,text:View<u8>)->Status:io,alloc {
     if !valid(text) {return Status.Failed(Error.Invalid)}
     return status(luihost.update(w,id.value,text))
@@ -60,11 +78,11 @@ pub fn destroy(w:Window)->Status:io,alloc {
 // Private Liza state. The host owns zeroed storage for the lifetime of Window.
 // Keep text separate so pointer movement never reads the captions.
 struct Item {kind:u32;id:u32;bounds:Rect}
-struct Caption {bytes:[u8;4096];length:u32}
 struct Model {
     width:u32;height:u32;count:u32
     hover:u32;pressed:u32
-    items:[Item;32];captions:[Caption;32]
+    focus:u32;cursor:u32;anchor:u32;submit:u32;dragging:bool
+    items:[Item;32];captions:[Value;32]
 }
 
 fn initialize(borrow mut m:Model,width:u32,height:u32)->u32 {
@@ -73,7 +91,33 @@ fn initialize(borrow mut m:Model,width:u32,height:u32)->u32 {
     return 0
 }
 
-// kind 0 replaces text, 1 adds a button, 2 adds a label.
+fn read(borrow m:Model,id:u32,borrow mut out:Value)->u32 {
+    if id==0||id>65535 {return 1}
+    var i:u32=0
+    while i<m.count {
+        if m.items[i].id==id {
+            value=m.captions[i]
+            out.bytes=value.bytes
+            out.length=value.length
+            return 0
+        }
+        i=i+1
+    }
+    return 3
+}
+
+fn single_line(text:View<u8>)->bool {
+    var i:u32=0
+    while i<text.len {
+        if text[i]<32||text[i]==127 {return false}
+        if text[i]==194&&i+1<text.len&&text[i+1]<160 {return false}
+        if text[i]==226&&i+2<text.len&&text[i+1]==128&&(text[i+2]==168||text[i+2]==169) {return false}
+        i=i+1
+    }
+    return true
+}
+
+// 0 replaces text, 1/2/3 add button/label/input, 4 sets the default button.
 fn store(borrow mut m:Model,kind:u32,id:u32,x:u32,y:u32,width:u32,height:u32,text:View<u8>)->u32 {
     if id==0||id>65535||text.len>4096 {return 1}
     var i:u32=0
@@ -81,9 +125,17 @@ fn store(borrow mut m:Model,kind:u32,id:u32,x:u32,y:u32,width:u32,height:u32,tex
         if m.items[i].id==id {break}
         i=i+1
     }
+    if kind==4 {
+        if i==m.count {return 3}
+        if m.items[i].kind!=1 {return 1}
+        m.submit=id
+        return 0
+    }
     if kind==0 {
         if i==m.count {return 3}
+        if m.items[i].kind==3&&!single_line(text) {return 1}
     } else {
+        if kind==3&&(width<32||height<24||!single_line(text)) {return 1}
         if width==0||height==0||x>=m.width||y>=m.height {return 1}
         if width>m.width-x||height>m.height-y {return 1}
         if i<m.count {return 2}
@@ -94,18 +146,20 @@ fn store(borrow mut m:Model,kind:u32,id:u32,x:u32,y:u32,width:u32,height:u32,tex
     var data:[u8;4096]=[0;4096]
     var j:u32=0
     while j<text.len {data[j]=text[j];j=j+1}
-    m.captions[i]=Caption(data,text.len)
+    m.captions[i]=Value(data,text.len)
+    if kind==3&&m.focus==0 {m.focus=i+1}
+    if m.focus==i+1 {m.cursor=text.len;m.anchor=text.len}
     return 0
 }
 
-// Last button drawn wins. Labels are transparent to the pointer.
+// Last interactive control drawn wins. Labels are transparent to the pointer.
 fn hit(borrow m:Model,x:u32,y:u32)->u32 {
     var i=m.count
     while i>0 {
         i=i-1
         item=m.items[i]
         r=item.bounds
-        if item.kind==1&&x>=r.x&&y>=r.y&&x<r.x+r.width&&y<r.y+r.height {
+        if item.kind!=2&&x>=r.x&&y>=r.y&&x<r.x+r.width&&y<r.y+r.height {
             return item.id
         }
     }
@@ -113,17 +167,37 @@ fn hit(borrow m:Model,x:u32,y:u32)->u32 {
 }
 
 // Move, down, up, cancel. Return 0 for idle, 65536 for redraw or the clicked ID.
-fn pointer(borrow mut m:Model,action:u32,x:u32,y:u32)->u32 {
+fn pointer(borrow mut m:Model,action:u32,x:u32,y:u32)->u32:io,alloc {
     previous=m.hover
     held=m.pressed
     target=hit(m,x,y)
     m.hover=target
-    if action==1 {m.pressed=target}
+    if action==0&&m.dragging&&m.focus!=0 {
+        index=m.focus-1
+        selected=focus_at(borrow mut m,index,x,true)
+        return 65536
+    }
+    if action==1 {
+        m.dragging=false
+        m.pressed=0
+        var i:u32=0
+        while i<m.count {
+            if m.items[i].id==target&&m.items[i].kind==3 {
+                m.dragging=true
+                focused=focus_at(borrow mut m,i,x,false)
+                return 65536
+            }
+            i=i+1
+        }
+        m.pressed=target
+        if target==0&&m.focus!=0 {m.focus=0;return 65536}
+    }
     if action==2 {
+        m.dragging=false
         m.pressed=0
         if held!=0&&held==target {return target}
     }
-    if action==3 {m.hover=0;m.pressed=0}
+    if action==3 {m.hover=0;m.pressed=0;m.dragging=false}
     if previous!=m.hover||held!=m.pressed {return 65536}
     return 0
 }
@@ -151,8 +225,159 @@ fn paint(borrow m:Model,g:Graphic)->u32:io,alloc {
         }
         caption=m.captions[i]
         bytes=caption.bytes
-        if luihost.text(g,r.x,r.y,r.width,r.height,ink,size,center,view bytes[0..caption.length])!=0 {return 6}
+        if item.kind==3 {
+            if draw_input(g,r,m.focus==i+1,m.cursor,m.anchor,view bytes[0..caption.length])!=0 {return 6}
+        } else {
+            if luihost.text(g,r.x,r.y,r.width,r.height,ink,size,center,0,view bytes[0..caption.length])!=0 {return 6}
+        }
         i=i+1
     }
     return 0
+}
+
+// Cursor and anchor are byte offsets on UTF-8 scalar boundaries.
+fn previous(text:View<u8>,pos:u32)->u32 {
+    var i=pos
+    if i>0 {
+        i=i-1
+        while i>0&&(text[i]&192)==128 {i=i-1}
+    }
+    return i
+}
+fn following(text:View<u8>,pos:u32)->u32 {
+    var i=pos
+    if i<text.len {
+        i=i+1
+        while i<text.len&&(text[i]&192)==128 {i=i+1}
+    }
+    return i
+}
+fn scroll(caret:u32,width:u32)->u32 {
+    if caret>width-20 {return caret-(width-20)}
+    return 0
+}
+fn focus_at(borrow mut m:Model,index:u32,x:u32,extend:bool)->u32:io,alloc {
+    caption=m.captions[index]
+    bytes=caption.bytes
+    text=view bytes[0..caption.length]
+    r=m.items[index].bounds
+    var offset:u32=0
+    if m.focus==index+1 {offset=scroll(luihost.measure(view text[0..m.cursor]),r.width)}
+    var pixel=offset
+    if x>r.x+9 {
+        if x>=m.width {pixel=pixel+m.width} else {pixel=pixel+x-(r.x+9)}
+    }
+    var lo:u32=0
+    var hi=text.len
+    while lo<hi {
+        mid=previous(text,(lo+hi)/2+1)
+        if luihost.measure(view text[0..mid])<pixel {lo=following(text,mid)}
+        else {hi=mid}
+    }
+    if lo>0 {
+        left=previous(text,lo)
+        if pixel*2<luihost.measure(view text[0..left])+luihost.measure(view text[0..lo]) {lo=left}
+    }
+    m.focus=index+1;m.cursor=lo
+    if !extend {m.anchor=lo}
+    return 0
+}
+
+// Actions 0 insert, 1/2 erase, 3..6 navigate, 7 select all, 8/9 copy/cut,
+// 10 cycle focus, 11 submit. No partial edits on invalid input or overflow.
+fn key(borrow mut m:Model,action:u32,shift:u32,insert:View<u8>)->u32:io,alloc {
+    m.dragging=false
+    if action==10 {
+        var i=m.focus
+        if shift!=0 {
+            i=m.count
+            if m.focus!=0 {i=m.focus-1}
+        }
+        var n:u32=0
+        while n<m.count {
+            if shift!=0 {
+                if i==0 {i=m.count}
+                i=i-1
+            } else {
+                if i==m.count {i=0}
+            }
+            if m.items[i].kind==3 {
+                m.focus=i+1;m.cursor=m.captions[i].length;m.anchor=0
+                return 65536
+            }
+            if shift==0 {i=i+1}
+            n=n+1
+        }
+        return 0
+    }
+    if m.focus==0 {return 0}
+    if action==11 {return m.submit}
+    index=m.focus-1
+    caption=m.captions[index]
+    bytes=caption.bytes
+    text=view bytes[0..caption.length]
+    var start=m.anchor
+    var end=m.cursor
+    if start>end {start=m.cursor;end=m.anchor}
+    if action==7 {m.anchor=0;m.cursor=text.len;return 65536}
+    if action>=3&&action<=6 {
+        var pos=m.cursor
+        if action==3 {
+            if shift==0&&start!=end {pos=start} else {pos=previous(text,pos)}
+        }
+        if action==4 {
+            if shift==0&&start!=end {pos=end} else {pos=following(text,pos)}
+        }
+        if action==5 {pos=0}
+        if action==6 {pos=text.len}
+        m.cursor=pos
+        if shift==0 {m.anchor=pos}
+        return 65536
+    }
+    if action==8||action==9 {
+        if start==end||luihost.clipboard(view text[start..end])!=0 {return 0}
+        if action==8 {return 0}
+    }
+    if action==1&&start==end {start=previous(text,start)}
+    if action==2&&start==end {end=following(text,end)}
+    if action==0 {
+        if insert.len==0||!valid(insert)||!single_line(insert) {return 0}
+    } else {
+        if action!=1&&action!=2&&action!=9 {return 0}
+        if insert.len!=0||start==end {return 0}
+    }
+    length=text.len-(end-start)+insert.len
+    if length>4096 {return 0}
+    var out:[u8;4096]=[0;4096]
+    var j:u32=0
+    while j<start {out[j]=text[j];j=j+1}
+    while j<start+insert.len {out[j]=insert[j-start];j=j+1}
+    while j<length {out[j]=text[end+(j-start-insert.len)];j=j+1}
+    m.captions[index]=Value(out,length)
+    m.cursor=start+insert.len;m.anchor=m.cursor
+    return 65536
+}
+
+fn draw_input(g:Graphic,r:Rect,focused:bool,cursor:u32,anchor:u32,text:View<u8>)->u32:io,alloc {
+    var edge:u32=0x9baec8
+    if focused {edge=0x2455bc}
+    if luihost.fill(g,r.x,r.y,r.width,r.height,edge,7)!=0 {return 6}
+    if luihost.fill(g,r.x+1,r.y+1,r.width-2,r.height-2,0xffffff,6)!=0 {return 6}
+    var offset:u32=0
+    if focused {
+        caret=luihost.measure(view text[0..cursor])
+        offset=scroll(caret,r.width)
+        var a:u32=0
+        mark=luihost.measure(view text[0..anchor])
+        if mark>offset {a=mark-offset}
+        if a>r.width-18 {a=r.width-18}
+        var left=caret-offset
+        var right=a
+        if a<left {right=left;left=a}
+        if right>left {
+            if luihost.fill(g,r.x+9+left,r.y+4,right-left,r.height-8,0xc3dcff,0)!=0 {return 6}
+        }
+        if luihost.fill(g,r.x+9+caret-offset,r.y+5,2,r.height-10,edge,0)!=0 {return 6}
+    }
+    return luihost.text(g,r.x+9,r.y,r.width-18,r.height,0x172b43,18,0,offset,text)
 }

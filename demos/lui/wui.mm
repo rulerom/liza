@@ -13,6 +13,8 @@
 
 extern "C" {
 size_t lui_model_size();
+uint32_t lui_model_read(const void *, uint32_t, void *);
+uint32_t lui_model_key(void *, uint32_t, uint32_t, const char *, uint32_t);
 void lui_model_init(void *, uint32_t, uint32_t);
 uint32_t lui_model_store(void *, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t,
                          const char *, uint32_t);
@@ -22,6 +24,13 @@ uint32_t lui_model_paint(const void *, wui::graphic *);
 
 namespace {
 constexpr uint32_t closed = 5, backend = 6, failure = UINT32_MAX;
+// This is the only keyboard target in WUI. Input focus inside the canvas
+// belongs to Liza. A plain subscriber would also receive the null-focus send.
+struct Canvas final : wui::panel {
+    using wui::panel::panel;
+    bool focused() const override { return true; }
+    bool focusing() const override { return true; }
+};
 struct Surface {
     std::unique_ptr<void, decltype(&std::free)> model{std::calloc(1, lui_model_size()), std::free};
     bool closing = false;
@@ -29,14 +38,53 @@ struct Surface {
     wui::rect bounds{};
     std::weak_ptr<wui::window> frame;
 
-    void pointer(uint32_t action, uint32_t x, uint32_t y) noexcept {
-        if (closing) return;
-        auto result = lui_model_pointer(model.get(), action, x, y);
+    void dispatch(uint32_t result) noexcept {
         if (!result) return;
         if (result <= 65535) pending = pending ? failure : result;
         try {
             if (auto window = frame.lock()) window->redraw(bounds);
         } catch (...) { pending = failure; }
+    }
+
+    void pointer(uint32_t action, uint32_t x, uint32_t y) noexcept {
+        if (!closing) dispatch(lui_model_pointer(model.get(), action, x, y));
+    }
+
+    void key(uint32_t action, bool shift=false, const char *p=nullptr, uint32_t n=0) noexcept {
+        if (!closing) dispatch(lui_model_key(model.get(), action, shift, p, n));
+    }
+
+    void paste(NSString *s) {
+        if (s.length > 4096) return;
+        NSData *data = [s dataUsingEncoding:NSUTF8StringEncoding];
+        if (data.length && data.length <= 4096)
+            key(0,false,static_cast<const char *>(data.bytes),uint32_t(data.length));
+    }
+
+    void keyboard(const wui::keyboard_event &e) {
+        auto k = static_cast<uint8_t>(e.key[0]);
+        if (e.type == wui::keyboard_event_type::down) {
+            bool shift = e.modifier == wui::vk_lshift || e.modifier == wui::vk_rshift;
+            switch (k) {
+                case wui::vk_back: key(1); break;
+                case wui::vk_del: key(2); break;
+                case wui::vk_left: key(3,shift); break;
+                case wui::vk_right: key(4,shift); break;
+                case wui::vk_home: key(5,shift); break;
+                case wui::vk_end: key(6,shift); break;
+            }
+        } else if (e.type == wui::keyboard_event_type::key) {
+            if (e.key_size == 1 && k < 32) {
+                switch (k) {
+                    case 1: key(7); break;  // Command-A
+                    case 3: key(8); break;  // Command-C
+                    case 24: key(9); break; // Command-X
+                    case 22: // Command-V, one atomic edit
+                        paste([NSPasteboard.generalPasteboard stringForType:NSPasteboardTypeString]);
+                        break;
+                }
+            } else key(0,false,e.key,e.key_size);
+        }
     }
 };
 struct Window {
@@ -59,6 +107,22 @@ std::string_view bytes(const char *p, uint32_t n) {
 }
 }
 
+extern "C" uint32_t lui_measure(const char *p, uint32_t n) noexcept {
+    try {
+        return wui::measure_text(bytes(p,n), {"Helvetica Neue",18,wui::decorations::normal}).width();
+    } catch (...) { return 0; }
+}
+
+extern "C" uint32_t lui_clipboard(const char *p, uint32_t n) noexcept {
+    @autoreleasepool {
+        NSString *s = [[NSString alloc] initWithBytes:p length:n encoding:NSUTF8StringEncoding];
+        if (!s) return backend;
+        NSPasteboard *board = NSPasteboard.generalPasteboard;
+        [board clearContents];
+        return [board setString:s forType:NSPasteboardTypeString] ? 0 : backend;
+    }
+}
+
 extern "C" uint32_t lui_fill(wui::graphic *g, uint32_t x, uint32_t y, uint32_t width,
                              uint32_t height, uint32_t color, uint32_t radius) noexcept {
     try {
@@ -68,14 +132,14 @@ extern "C" uint32_t lui_fill(wui::graphic *g, uint32_t x, uint32_t y, uint32_t w
 }
 
 extern "C" uint32_t lui_text(wui::graphic *g, uint32_t x, uint32_t y, uint32_t width,
-                             uint32_t height, uint32_t ink, uint32_t size, uint32_t center,
+                             uint32_t height, uint32_t ink, uint32_t size, uint32_t center, uint32_t offset,
                              const char *p, uint32_t n) noexcept {
     if (!n) return 0;
     try {
         wui::font font{"Helvetica Neue", int(size), wui::decorations::normal};
         auto text = bytes(p,n);
         auto extent = g->measure_text(text, font);
-        int left = int(x) + (center ? (int(width)-extent.width())/2 : 0);
+        int left = int(x) - int(offset) + (center ? (int(width)-extent.width())/2 : 0);
         int top = int(y) + (int(height)-extent.height())/2;
         auto context = static_cast<CGContextRef>(g->drawable());
         CGContextSaveGState(context);
@@ -98,17 +162,20 @@ extern "C" Window *lui_open(const char *title, uint32_t len, uint32_t width, uin
             surface->frame = w->frame;
             surface->bounds = {0,0,int(width),int(height)};
             lui_model_init(surface->model.get(), width, height);
-            auto canvas = std::make_shared<wui::panel>([surface](wui::graphic &g) {
+            auto canvas = std::make_shared<Canvas>([surface](wui::graphic &g) {
                 if (!surface->closing && lui_model_paint(surface->model.get(), &g))
                     surface->pending = failure;
             });
             // Leave WUI's title bar available to window dragging and close.
             w->frame->add_control(canvas, {0,30,int(width),int(height)});
             w->frame->subscribe([surface](const wui::event &event) {
+                surface->keyboard(event.keyboard_event_);
+            }, wui::event_type::keyboard, canvas);
+            w->frame->subscribe([surface](const wui::event &event) {
                 using Mouse = wui::mouse_event_type;
                 const auto &m = event.mouse_event_;
                 switch (m.type) {
-                    case Mouse::move: case Mouse::enter: surface->pointer(0,m.x,m.y); break;
+                    case Mouse::move: case Mouse::enter: surface->pointer(0,m.x<0 ? 0 : m.x,m.y); break;
                     case Mouse::left_down: case Mouse::left_double: surface->pointer(1,m.x,m.y); break;
                     case Mouse::left_up: surface->pointer(2,m.x,m.y); break;
                     case Mouse::leave: surface->pointer(3,0,0); break;
@@ -146,6 +213,11 @@ extern "C" uint32_t lui_add(Window *w, uint32_t kind, uint32_t id, const char *p
     }
 }
 
+extern "C" uint32_t lui_read(Window *w, uint32_t id, void *out) noexcept {
+    if (!lui_ready(w) || w->surface->closing) return closed;
+    return lui_model_read(w->surface->model.get(),id,out);
+}
+
 extern "C" uint32_t lui_update(Window *w, uint32_t id, const char *p, uint32_t n) noexcept {
     return lui_add(w,0,id,p,n,0,0,0,0);
 }
@@ -158,7 +230,23 @@ extern "C" uint32_t lui_wait(Window *w) noexcept {
             @autoreleasepool {
                 NSEvent *event = [NSApp nextEventMatchingMask:NSEventMaskAny
                     untilDate:[NSDate distantFuture] inMode:NSDefaultRunLoopMode dequeue:YES];
-                if (event) [NSApp sendEvent:event];
+                // WUI consumes Tab and Return before keyboard subscribers.
+                // Keep composition keys with the input method.
+                bool handled = false;
+                if (event && event.type == NSEventTypeKeyDown &&
+                    !events.closing && event.window == (__bridge NSWindow *)w->frame->context().native_window) {
+                    id<NSTextInputClient> view = (id<NSTextInputClient>)event.window.contentView;
+                    if (![view hasMarkedText]) {
+                        if (event.keyCode == 48) {
+                            events.key(10, (event.modifierFlags & NSEventModifierFlagShift) != 0);
+                            handled = true;
+                        } else if (event.keyCode == 36 || event.keyCode == 76) {
+                            events.key(11);
+                            handled = true;
+                        }
+                    }
+                }
+                if (event && !handled) [NSApp sendEvent:event];
                 [NSApp updateWindows];
             }
         }

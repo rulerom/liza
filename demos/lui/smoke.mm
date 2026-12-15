@@ -13,10 +13,10 @@ static std::string label;
 static uint32_t first_fill;
 
 extern "C" uint32_t lui_text(wui::graphic *g, uint32_t x, uint32_t y, uint32_t width,
-                             uint32_t height, uint32_t ink, uint32_t size, uint32_t center,
+                             uint32_t height, uint32_t ink, uint32_t size, uint32_t center, uint32_t offset,
                              const char *p, uint32_t n) {
     if (y == 58) label.assign(p,n);
-    return host_text(g,x,y,width,height,ink,size,center,p,n);
+    return host_text(g,x,y,width,height,ink,size,center,offset,p,n);
 }
 extern "C" uint32_t lui_fill(wui::graphic *g, uint32_t x, uint32_t y, uint32_t width,
                             uint32_t height, uint32_t color, uint32_t radius) {

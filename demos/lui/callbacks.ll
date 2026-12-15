@@ -21,3 +21,13 @@ define i32 @lui_model_paint(ptr %m, ptr %graphic) {
   %r = call i32 @liza_lui.paint(ptr %m, ptr %graphic)
   ret i32 %r
 }
+define i32 @lui_model_read(ptr %m, i32 %id, ptr %out) {
+  %r = call i32 @liza_lui.read(ptr %m, i32 %id, ptr %out)
+  ret i32 %r
+}
+define i32 @lui_model_key(ptr %m, i32 %action, i32 %shift, ptr %p, i32 %n) {
+  %base = insertvalue {ptr, i32} zeroinitializer, ptr %p, 0
+  %text = insertvalue {ptr, i32} %base, i32 %n, 1
+  %r = call i32 @liza_lui.key(ptr %m, i32 %action, i32 %shift, {ptr, i32} %text)
+  ret i32 %r
+}
