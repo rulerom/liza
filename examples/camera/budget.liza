@@ -1,0 +1,32 @@
+// One cumulative token bucket per viewer count. Bucket N accounts for the
+// oldest N viewers. New viewers cannot consume the burst credit of older ones.
+pub struct Meter {pub rate:u64;pub credit:[u64;8];pub last:u64;pub shed:u32}
+pub fn create(mbps:u32,now:u64)->Meter {
+    rate=u64(mbps)*125000
+    var m=Meter(rate,[0;8],now,0)
+    var i:u32=0
+    while i<8 {m.credit[i]=rate;i=i+1}
+    return m
+}
+// Account for the copies we can deliver using one second of burst capacity.
+// Inactive higher tiers still pay for the traffic actually sent.
+pub fn admit(borrow mut meter:Meter,now:u64,length:u32,copies:u32)->u32 {
+    var refill:u64=0
+    if now>meter.last {
+        elapsed=now-meter.last
+        if elapsed>=1000 {refill=meter.rate} else {refill=elapsed*meter.rate/1000}
+        meter.last=now
+    }
+    cost=u64(length)+64
+    var allowed:u32=0
+    var i:u32=0
+    while i<8 {
+        var credit=meter.credit[i]+refill
+        if credit>meter.rate {credit=meter.rate}
+        if i==allowed&&i<copies&&credit>=cost*u64(i+1) {allowed=allowed+1}
+        spent=cost*u64(allowed)
+        if credit>=spent {meter.credit[i]=credit-spent} else {meter.credit[i]=0}
+        i=i+1
+    }
+    return allowed
+}

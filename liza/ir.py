@@ -701,7 +701,7 @@ class Lowerer:
         return FunctionIR(self.fn.name.text, params, self.blocks, self.fn.result_type, self.fn.effect_contract)
 
 
-def lower(functions, dependency_audit=None):
+def lower(functions, dependency_audit=None, *, native_signatures=()):
     if getattr(functions,"imports",[]):
         raise CompileError(functions.imports[0], "imports require file-based module loading")
     from .memory import error_declaration
@@ -714,6 +714,7 @@ def lower(functions, dependency_audit=None):
         functions.enums.append(error_declaration())
     from .stdlib import attach
     functions, externals = attach(functions)
+    externals.extend(native_signatures)
     from .generics import Monomorphizer, Signatures
     mono = Monomorphizer(functions)
     structs = structure_types(functions)

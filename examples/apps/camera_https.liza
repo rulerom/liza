@@ -1,0 +1,24 @@
+import camera.https
+fn main()->u32:io,alloc {
+    var address=net.ipv4(127,0,0,1,18443)
+    if cli.count()!=1 {
+        if cli.count()!=2 {return 2}
+        match cli.arg(1) {None=>{return 2} Some(arg)=>{
+            if !cli.equals(arg,"--public") {return 2}
+            address=net.ipv4(0,0,0,0,18443)
+        }}
+    }
+    match camera.https.page() {
+        Err(e)=>{log=console.errln("Missing, empty or oversized index.html");return 2}
+        Ok(content)=>{
+            match tls.server(b"fullchain.pem",b"privkey.pem",tls.managed_bytes(),0,5000) {
+                Err(e)=>{log=console.errln("Check fullchain.pem and privkey.pem");return 2}
+                Ok(probe)=>{destroyed=tls.destroy(move probe)}
+            }
+            match net.reactor_create_at(address,1) {
+                Err(e)=>{log=console.errln("Cannot listen on TCP 18443");return 3}
+                Ok(r)=>{bytes=content.data;(owner,answer,status)=camera.https.serve(move r,view bytes[0..content.len],b"");closed=net.reactor_close(move owner);return status}
+            }
+        }
+    }
+}

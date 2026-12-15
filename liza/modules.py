@@ -16,7 +16,8 @@ BUILTINS = set(SCALAR_TYPES) | {'HmacError','process.Child','ProcessError','Proc
 RESERVED = {'console','file','memory','vec','utf8','utf8_stream','cli','net','framing','json','workers','channels','groups','tls','hmac','process'}
 
 
-def load_program(source, project_root=None):
+def load_program(source, project_root=None, *, native_namespaces=()):
+    reserved = RESERVED.union(native_namespaces)
     source = Path(source).absolute()
     root = Path(project_root).absolute() if project_root is not None else source.parent
     try:
@@ -34,7 +35,7 @@ def load_program(source, project_root=None):
 
     def path_for(name, token):
         parts = name.split('.')
-        if parts[0] in RESERVED or parts[0] in BUILTINS:
+        if parts[0] in reserved or parts[0] in BUILTINS:
             raise CompileError(token,'reserved standard-library namespace')
         if any(not p.isascii() or not p.isidentifier() or p.startswith('__liza_') for p in parts):
             raise CompileError(token,'invalid module path')
@@ -59,7 +60,7 @@ def load_program(source, project_root=None):
         program = Parser(path.read_text(encoding='utf-8'), filename=str(path)).parse()
         declared = {}
         for decl in list(program)+program.structs+program.enums:
-            if decl.name.text in RESERVED:
+            if decl.name.text in reserved:
                 raise CompileError(decl.name,'reserved standard-library namespace')
             if decl.name.text in declared:
                 raise CompileError(decl.name,'duplicate declaration')
@@ -67,7 +68,7 @@ def load_program(source, project_root=None):
         imports = {}
         for imported in program.imports:
             head = imported.text.split('.')[0]
-            if head in RESERVED or head in BUILTINS:
+            if head in reserved or head in BUILTINS:
                 raise CompileError(imported,'reserved standard-library namespace')
             if head in declared:
                 raise CompileError(imported,'import namespace conflicts with declaration')
@@ -164,7 +165,7 @@ def load_program(source, project_root=None):
             node.args=[expression(a) for a in node.args]
             if node.kind=='call':
                 name=node.token.text
-                if name.split('.')[0] in RESERVED:
+                if name.split('.')[0] in reserved:
                     node.type_args=[type_name(t,node.token,allow_capacity=True) for t in node.type_args]
                     return node
                 owner = name.rsplit('.',1)[0] if '.' in name else ''
@@ -184,7 +185,7 @@ def load_program(source, project_root=None):
             return node
 
         def binding(token):
-            if token.text in heads or token.text in RESERVED or token.text in parameters:
+            if token.text in heads or token.text in reserved or token.text in parameters:
                 raise CompileError(token,'binding conflicts with module namespace')
 
         def statements(body):
@@ -215,7 +216,7 @@ def load_program(source, project_root=None):
 
         for decl in program.structs:
             parameters={p.token.text:p for p in decl.generic_params}
-            if set(parameters) & (set(declared)|heads|RESERVED):
+            if set(parameters) & (set(declared)|heads|reserved):
                 raise CompileError(decl.name,"generic parameter conflicts with declaration or namespace")
             decl.fields=[(tok,type_name(t,tok,decl.public and tok.text in decl.public_fields)) for tok,t in decl.fields]
         for decl in program.enums:
@@ -223,7 +224,7 @@ def load_program(source, project_root=None):
             decl.cases=[(tok,type_name(t,tok,decl.public) if t else None) for tok,t in decl.cases]
         for fn in program:
             parameters={p.token.text:p for p in fn.generic_params}
-            if set(parameters) & (set(declared)|heads|RESERVED):
+            if set(parameters) & (set(declared)|heads|reserved):
                 raise CompileError(fn.name,"generic parameter conflicts with declaration or namespace")
             for token,_ in fn.params: binding(token)
             fn.params=[(token,type_name(t,token,fn.public)) for token,t in fn.params]

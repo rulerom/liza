@@ -5,8 +5,8 @@ description: "Move-only process.Child: bounded argv/env, неблокирующ�
 # Дочерний процесс
 
 Первый Process API предназначен для управления одним нативным приложением из
-цикла событий Liza. Он не реализует shell, worker pool, pipes, CAN, Recorder или
-Storage. `process.Child` — непрозрачный move-only ресурс; PID и OS handles
+цикла событий Liza. В API нет командной оболочки, пула исполнителей и каналов ввода-вывода.
+`process.Child` — непрозрачный move-only ресурс; PID и OS handles
 пользовательскому коду не выдаются. Методы привязаны к native thread создателя.
 
 ## Создание и владение

@@ -254,7 +254,7 @@ flowchart LR
 
 ## Собственный UDP endpoint и исходящие TCP
 
-Для [RTSP-клиента](rtsp-client.md) доступен `net.reactor_udp_create(address, capacity)`:
+Для одновременной работы с UDP и TCP доступен `net.reactor_udp_create(address, capacity)`:
 один owned UDP endpoint и до `capacity` исходящих TCP slots. TCP listener
 при этом отсутствует. `net.reactor_udp_port`, `net.reactor_udp_send` и
 `net.reactor_udp_receive` заимствуют Reactor; receive потребляет Buffer и

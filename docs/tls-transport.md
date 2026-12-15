@@ -13,7 +13,9 @@ OpenSSL 3 выполняет TLS 1.2/1.3. Он требуется только �
 использующей `tls.*`, либо опциональной native-приёмки. Обычные HTTP/WS и
 compiler tests не требуют установленного OpenSSL.
 
-## Запуск HTTPS/WSS
+Пример [камеры в браузере](camera.md) показывает серверную сторону TLS.
+
+## Запуск клиентов HTTPS/WSS
 
 ```sh
 export LIZA_OPENSSL_PREFIX=/opt/homebrew/opt/openssl@3
@@ -94,7 +96,7 @@ TCP `WouldBlock`/`Interrupted` снимает разрешение на запи
 
 ## Authentication без публичного небезопасного режима
 
-Каждая session требует непустой peer identity и аутентификацию сервера.
+Каждый клиентский сеанс требует непустой peer identity и аутентификацию сервера.
 Проверяются цепочка, сроки, назначение serverAuth и DNS/IP SAN. DNS peer
 задаёт SNI, literal IP не отправляется как SNI. CN fallback и partial wildcards
 отключены. Проверка имени и SNI — отдельные операции
@@ -185,7 +187,7 @@ close_notify; реальные OpenSSL данные обрабатываются
 отвергает fixture CA; положительные детерминированные тесты задают per-session
 корни, сохраняя платформенный verifier.
 
-DNS, chunked, CAN, TLS server, session pooling, HTTP/2 и интеграция со scoped
+DNS, chunked, session pooling, HTTP/2 и интеграция со scoped
 ролями остаются отдельными задачами. Это bounded экспериментальный клиент,
 а не универсальная production HTTPS-библиотека.
 

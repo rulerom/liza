@@ -47,7 +47,7 @@ def attach(program):
             fn.module = '__liza_framing'
         if fn.name.text.startswith(('utf8_stream.', '__liza_stream_')):
             fn.module = '__liza_utf8_stream'
-        if (fn.name.text.startswith('net.reactor_') and fn.name.text not in ('net.reactor_create','net.reactor_create_at','net.reactor_udp_create','net.reactor_close')) or (fn.name.text.startswith('tls.') and fn.name.text not in ('tls.create','tls.create_with_ca','tls.destroy','tls.managed_bytes')) or (fn.name.text.startswith('process.') and fn.name.text in ('process.try_wait','process.wait','process.terminate','process.kill')) or fn.name.text in ('net.accept','net.local_port','net.write','net.udp_port','net.udp_send','file.read_chunk', 'file.write_chunk', 'file.flush'):
+        if (fn.name.text.startswith('net.reactor_') and fn.name.text not in ('net.reactor_create','net.reactor_create_at','net.reactor_udp_create','net.reactor_close')) or (fn.name.text.startswith('tls.') and fn.name.text not in ('tls.create','tls.create_with_ca','tls.server','tls.destroy','tls.managed_bytes')) or (fn.name.text.startswith('process.') and fn.name.text in ('process.try_wait','process.wait','process.terminate','process.kill')) or fn.name.text in ('net.accept','net.local_port','net.write','net.udp_port','net.udp_send','file.read_chunk', 'file.write_chunk', 'file.flush'):
             fn.borrowed_params = [0]
     combined = Program()
     combined.module_names = getattr(program,"module_names",[])

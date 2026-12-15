@@ -41,6 +41,12 @@ fn tls.create_with_ca(peer:View<u8>,ca:View<u8>,budget:u64,now:u64,deadline:u64)
     if raw.error==4 {return Err(TlsError.Configuration)}
     return Err(__liza_tls_error(u64(raw.error),0,0))
 }
+fn tls.server(chain:View<u8>,key:View<u8>,budget:u64,now:u64,deadline:u64)->Result<tls.Session,TlsError>:io,alloc {
+    raw=__liza_tls_create(chain,key,2,budget,now,deadline)
+    if raw.error==0 {return Ok(raw.session)}
+    if raw.error==4 {return Err(TlsError.Configuration)}
+    return Err(__liza_tls_error(u64(raw.error),0,0))
+}
 fn tls.handshake(session:tls.Session,now:u64)->Result<TlsStep,TlsError>:io {
     b:[u8;1]=[0];return __liza_tls_decode(__liza_tls_step(0,session,view b[0..0],0,0,now))
 }

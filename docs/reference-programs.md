@@ -1,5 +1,5 @@
 ---
-description: "Примеры программ на Liza от командной строки до публикации видео."
+description: "Примеры программ на Liza от командной строки до сетевого прокси."
 ---
 
 # Карта примеров
@@ -12,18 +12,12 @@ description: "Примеры программ на Liza от командной 
 
 | Задача | Реализованный пример и контракт |
 | --- | --- |
-| Запись и загрузка видео | [Recorder Agent](recorder-agent.md) |
 | Обмен сообщениями | [Сервер](message-server.md) и [маршрутизатор](message-router.md) |
 | TCP-прокси с тайм-аутами и остановкой | [TCP Proxy Operations](tcp-proxy-operations.md) |
 | Передача RTP с одним или двумя владельцами | [Сравнение двух конфигураций](sg4-b2-dual-owners.md) |
 | HTTP GET и WebSocket | [HTTP/WS: сборка, протокол и лимиты](http-websocket.md) |
 | Аутентифицированный HTTPS/WSS | [TLS: сборка, ошибки и владение](tls-transport.md) |
-| RTSP H.264 → VideoGrace через CAN | [Публикация без декодирования](rtp-service-client.md) |
-| Прежний пользовательский RTP-профиль | [Исторический RTSP-клиент](rtsp-client.md) |
-
-[CAN Echo Worker](can-worker.md) — пример с ограниченными буферами в
-`examples/apps/liza_can.liza`: регистрация, проверка связи, ответ, отмена и переподключение.
-Статус live-приёмки указан отдельно. Общий выбор API — в [сетевой навигации](networking.md).
+| Просмотр RTSP через WebRTC | [HTTPS и WebRTC в одном процессе](camera.md) |
 
 ## Эталонные программы Core
 

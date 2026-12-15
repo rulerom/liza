@@ -13,7 +13,7 @@ HTTP parsing, Upgrade, WebSocket framing, masking и проверка сообщ
 без DNS lookup. Примеры ниже явно используют plain HTTP/WS. Для HTTPS/WSS
 уже есть [TLS transport](tls-transport.md) с проверкой сервера и общим
 HTTP/WebSocket parser; TLS-криптографию выполняет OpenSSL 3. Приложения используют
-явный Reactor в одном потоке, а не scoped-группу. CAN ещё не реализован.
+явный Reactor в одном потоке, а не scoped-группу.
 
 ## Сборка
 
@@ -33,8 +33,7 @@ python3 -m liza build examples/liza_ws.liza -o build/liza-ws
 
 Первый клиент выводит тело HTTP-ответа. Второй отправляет текст `hello Liza`,
 выводит законченные входящие text/binary messages без добавления разделителей,
-отвечает на ping и ожидает close от сервера. Это конечный demonstration client,
-а не интерактивный CAN-сеанс. Обе программы имеют общий сетевой deadline 10 секунд;
+отвечает на ping и ожидает close от сервера. Обе программы имеют общий сетевой deadline 10 секунд;
 непрерывный входящий трафик не перезапускает его. Во время активного разбора
 часы проверяются перед первым байтом чанка и затем каждые 256 входных байт;
 это ограниченные batches, а не вытесняющий таймер. Синхронный вывод в stdout
@@ -131,5 +130,4 @@ Workflow `HTTP and WebSocket client` запускает
 
 Для HTTPS/WSS используется [TLS transport](tls-transport.md) с обязательной
 проверкой сервера. Parser и протокольный цикл общие для plain и secure клиентов.
-Следующие самостоятельные задачи — DNS, JSON/CAN и композиция с RTP owner. Текущий пример не заявляет
-готовность production CAN или полного HTTP/WebSocket API.
+Следующие самостоятельные задачи — DNS и поддержка других способов передачи тела HTTP.

@@ -4,10 +4,16 @@
 uint32_t liza_rt_tls_create(const uint8_t *peer,uint32_t plen,const uint8_t *ca,uint32_t clen,
     uint32_t custom,uint64_t budget,uint64_t now,uint64_t deadline,liza_tls **out) {
     *out=NULL;
-    if(!peer||!plen||plen>253||clen>4096||custom>1||(!custom&&clen)||(custom&&!clen)||
+    if(!peer||!plen||plen>(custom==2?4096u:253u)||clen>4096||custom>2||(!custom&&clen)||(custom&&!clen)||
         memchr(peer,0,plen)||(clen&&(!ca||memchr(ca,0,clen))))return LIZA_TLS_INVALID;
     if(now>=deadline)return LIZA_TLS_TIMEOUT;
     if(budget<liza_tls_managed_bytes())return 8;
+    if(custom==2){
+        char chain[4097],key[4097];
+        memcpy(chain,peer,plen);chain[plen]=0;
+        memcpy(key,ca,clen);key[clen]=0;
+        return liza_tls_server(chain,key,now,deadline,out);
+    }
     char host[254],path[4097];memcpy(host,peer,plen);host[plen]=0;
     if(custom){memcpy(path,ca,clen);path[clen]=0;return liza_tls_create(path,host,now,deadline,out);}
     return liza_tls_create_system(host,now,deadline,out);

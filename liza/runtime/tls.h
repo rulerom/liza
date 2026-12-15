@@ -2,7 +2,7 @@
 #define LIZA_TLS_H
 /* Internal, thread-affine OpenSSL adapter behind the TLS-B linear binding.
  * The caller owns all sockets, polling and time. No borrowed pointer is retained.
- * Peer identity is mandatory; trust is system policy or an explicit CA file.
+ * Client-side peer identity is mandatory; trust is system policy or an explicit CA file.
  * No verification bypass exists. */
 #include <stddef.h>
 #include <stdint.h>
@@ -23,6 +23,7 @@ typedef struct {
     unsigned long ssl_error;
     long verify_error;
 } liza_tls_result;
+uint32_t liza_tls_server(const char *chain,const char *key,uint64_t now,uint64_t deadline,liza_tls **out);
 uint32_t liza_tls_create(const char *ca_file,const char *peer,uint64_t now,
                          uint64_t deadline,liza_tls **out);
 uint32_t liza_tls_create_system(const char *peer,uint64_t now,uint64_t deadline,liza_tls **out);

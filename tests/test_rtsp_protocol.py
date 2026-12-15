@@ -137,6 +137,43 @@ fn main()->u32 {
                     for message in expected_stderr:
                         self.assertIn(message,run.stderr,(opt,run.stderr))
 
+    def test_webrtc_aggregate_budget_protects_older_viewers(self):
+        self.run_liza("""import camera.budget
+fn main()->u32 {
+    var m=camera.budget.create(1,1000)
+    // 40 kB per viewer, including allowance. Four exceed the 125 kB burst.
+    if camera.budget.admit(borrow mut m,1000,39936,4)!=3 {return 1}
+    // Earlier viewers retain their credit even when the third tier is spent.
+    if camera.budget.admit(borrow mut m,1000,9936,3)!=2 {return 2}
+    if camera.budget.admit(borrow mut m,1000,19936,2)!=1 {return 3}
+    if camera.budget.admit(borrow mut m,1000,54936,1)!=1 {return 4}
+    if camera.budget.admit(borrow mut m,1000,1,1)!=0 {return 5}
+    if camera.budget.admit(borrow mut m,1001,61,1)!=1 {return 6}
+    if camera.budget.admit(borrow mut m,3000,15561,8)!=8 {return 7}
+    return 0
+}""")
+
+    def test_webrtc_abi_is_local_to_demo_build(self):
+        import runpy
+        entry = ROOT / 'examples/apps/camera_webrtc.liza'
+        with self.assertRaises(CompileError):
+            load_program(entry, ROOT / 'examples')
+        driver = runpy.run_path(str(ROOT / 'demos/camera/build.py'))
+        module, ir = driver['compile_demo']()
+        self.assertEqual({fn.name.text for fn in module.externals if fn.name.text.startswith('rtc.')},
+                         {'rtc.' + op for op in driver['ABI']})
+        for op in driver['ABI']:
+            self.assertIn('declare i32 @camera_' + op + '(', ir)
+
+    def test_webrtc_sdp_can_omit_framesize_only(self):
+        data = SDP.split(b'a=framesize:')[0]
+        self.run_liza('import rtsp.sdp\nfn main()->u32 {\n'
+                      f'd:[u8;{len(data)}]={array(data)};s=view d[0..{len(data)}]\n'
+                      'match rtsp.sdp.parse(s) {Ok(v)=>{return 1} Err(e)=>{}}\n'
+                      'match rtsp.sdp.parse_video(s,false) {Err(e)=>{return 2} Ok(v)=>{'
+                      'if v.pt!=96||v.sps.length!=4||v.pps.length!=4 {return 3}}}\n'
+                      'return 0}')
+
     def test_sdp_unicode_free_bounds_and_rtp_recovery(self):
         cases = [(SDP, True), (SDP.replace(b'mode=1', b'mode=2'), False),
                  (SDP.replace(b'mode=1;', b'mode=1;packetization-mode=1;'), False),
