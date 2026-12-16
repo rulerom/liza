@@ -1,5 +1,6 @@
 // One WUI surface. Liza owns the widget model, pointer transitions and styling.
 #import <Cocoa/Cocoa.h>
+#import <ImageIO/ImageIO.h>
 #include <wui/framework/framework.hpp>
 #include <wui/window/window.hpp>
 #include <wui/control/panel.hpp>
@@ -131,7 +132,9 @@ struct Surface {
         }
     }
 };
+using OwnedLuiImage = std::unique_ptr<CGImage, decltype(&CGImageRelease)>;
 struct Window {
+    std::map<uint32_t,OwnedLuiImage> pictures;
     std::map<uint32_t,std::string> captions;
     std::shared_ptr<Surface> surface = std::make_shared<Surface>();
     std::shared_ptr<wui::window> frame = std::make_shared<wui::window>();
@@ -265,6 +268,92 @@ extern "C" Window *lui_open(const char *title, uint32_t len, uint32_t width, uin
 
 extern "C" uint32_t lui_ready(Window *w) noexcept {
     return [NSThread isMainThread] && w && active == w;
+}
+
+// All pictures belong to the single active window. Replace only after
+// successful decoding or copying, before requesting a repaint.
+static uint32_t picture_target(Window *w, uint32_t id) noexcept {
+    if (!lui_ready(w) || w->surface->closing) return closed;
+    return lui_model_store(w->surface->model.get(),15,id,0,0,0,0,"",0);
+}
+
+static uint32_t replace_picture(Window *w, uint32_t id, CGImageRef image) noexcept {
+    if (!image) return backend;
+    OwnedLuiImage owned(image,CGImageRelease);
+    try {
+        w->pictures.insert_or_assign(id,std::move(owned));
+        w->surface->dispatch(65536);
+        return 0;
+    } catch (...) { return backend; }
+}
+
+extern "C" uint32_t lui_image(Window *w, uint32_t control, const char *p, uint32_t n) noexcept {
+    @autoreleasepool {
+        if (auto code=picture_target(w,control)) return code;
+        NSString *path=[[NSString alloc] initWithBytes:p length:n encoding:NSUTF8StringEncoding];
+        if (!path.length) return 1;
+        NSURL *url=[NSURL fileURLWithPath:path];
+        if (![NSFileManager.defaultManager fileExistsAtPath:url.path]) return 3;
+        CGImageSourceRef src=CGImageSourceCreateWithURL((__bridge CFURLRef)url,nullptr);
+        if (!src) return 1;
+        NSString *type=(__bridge NSString *)CGImageSourceGetType(src);
+        NSDictionary *info=CFBridgingRelease(CGImageSourceCopyPropertiesAtIndex(src,0,nullptr));
+        auto width=[info[(__bridge NSString *)kCGImagePropertyPixelWidth] unsignedLongLongValue];
+        auto height=[info[(__bridge NSString *)kCGImagePropertyPixelHeight] unsignedLongLongValue];
+        if (!([type isEqualToString:@"public.png"] || [type isEqualToString:@"public.jpeg"]) ||
+            !width || !height || width>8192 || height>8192 || width*height>16777216) {
+            CFRelease(src);
+            return 1;
+        }
+        NSDictionary *options=@{(__bridge NSString *)kCGImageSourceCreateThumbnailFromImageAlways:@YES,
+                                (__bridge NSString *)kCGImageSourceCreateThumbnailWithTransform:@YES,
+                                (__bridge NSString *)kCGImageSourceThumbnailMaxPixelSize:@8192,
+                                (__bridge NSString *)kCGImageSourceShouldCacheImmediately:@YES};
+        CGImageRef image=CGImageSourceCreateThumbnailAtIndex(src,0,(__bridge CFDictionaryRef)options);
+        CFRelease(src);
+        if (!image) return 1;
+        return replace_picture(w,control,image);
+    }
+}
+
+extern "C" uint32_t lui_frame(Window *w, uint32_t control, uint32_t width, uint32_t height,
+                              uint32_t stride, const char *pixels, uint32_t length) noexcept {
+    if (auto code=picture_target(w,control)) return code;
+    if (!pixels || !width || !height || width>8192 || height>8192 || stride<width*4 ||
+        stride%4 || length>67108864 || uint64_t(stride)*height!=length) return 1;
+    auto data=CFDataCreate(nullptr,reinterpret_cast<const UInt8 *>(pixels),length);
+    if (!data) return backend;
+    auto provider=CGDataProviderCreateWithCFData(data);
+    CFRelease(data);
+    if (!provider) return backend;
+    auto space=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGImageRef image=space ? CGImageCreate(width,height,8,32,stride,space,
+        kCGBitmapByteOrder32Little | kCGImageAlphaPremultipliedFirst,provider,nullptr,true,
+        kCGRenderingIntentDefault) : nullptr;
+    if (space) CGColorSpaceRelease(space);
+    CGDataProviderRelease(provider);
+    return replace_picture(w,control,image);
+}
+
+static CGImageRef picture(uint32_t control) noexcept {
+    if (!active) return nullptr;
+    auto it=active->pictures.find(control);
+    return it==active->pictures.end() ? nullptr : it->second.get();
+}
+
+extern "C" uint32_t lui_image_size(wui::graphic *, uint32_t control) noexcept {
+    auto image=picture(control);
+    return image ? uint32_t(CGImageGetWidth(image)*65536+CGImageGetHeight(image)) : 0;
+}
+
+extern "C" uint32_t lui_blit(wui::graphic *g, uint32_t control, uint32_t x, uint32_t y,
+                             uint32_t width, uint32_t height) noexcept {
+    auto image=picture(control);
+    if (!image) return backend;
+    try {
+        g->draw_native_image(image,{int(x),int(y),int(x+width),int(y+height)});
+        return 0;
+    } catch (...) { return backend; }
 }
 
 extern "C" uint32_t lui_add(Window *w, uint32_t kind, uint32_t id, const char *p, uint32_t n,

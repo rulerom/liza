@@ -150,6 +150,25 @@ pub fn input_in(w:Window,id:ControlId,text:View<u8>,parent:Group,size:Size)->Sta
     return status(luihost.place(w,3,id.value,parent.value,size.width,size.height,0,0,0,text))
 }
 
+// Pictures own a snapshot in the window. No borrowed pixel view survives set_frame.
+pub fn picture(w:Window,id:ControlId,r:Rect)->Status:io,alloc {
+    return status(luihost.add(w,14,id.value,b"",r.x,r.y,r.width,r.height))
+}
+pub fn picture_in(w:Window,id:ControlId,parent:Group,size:Size)->Status:io,alloc {
+    return status(luihost.place(w,14,id.value,parent.value,size.width,size.height,0,0,0,b""))
+}
+pub fn set_image(w:Window,id:ControlId,path:View<u8>)->Status:io,alloc {
+    if path.len==0||!valid(path) {return Status.Failed(Error.Invalid)}
+    return status(luihost.image(w,id.value,path))
+}
+// Top-down BGRA8, premultiplied alpha. Include padding after each row.
+pub fn set_frame(w:Window,id:ControlId,width:u32,height:u32,stride:u32,pixels:View<u8>)->Status:io,alloc {
+    if width==0||height==0||width>8192||height>8192 {return Status.Failed(Error.Invalid)}
+    if stride<4*width||stride%4!=0||stride>67108864/height {return Status.Failed(Error.Invalid)}
+    if pixels.len!=stride*height {return Status.Failed(Error.Invalid)}
+    return status(luihost.frame(w,id.value,width,height,stride,pixels))
+}
+
 // RadioGroup identifies an exclusive selection, independent of layout groups.
 pub struct RadioGroup {pub value:u32}
 fn flag(value:bool)->u32 {
@@ -423,7 +442,7 @@ fn read(borrow m:Model,id:u32,borrow mut out:Value)->u32 {
     var i:u32=0
     while i<m.count {
         if m.items[i].id==id {
-            if m.items[i].kind==10 {return 1}
+            if m.items[i].kind==10||m.items[i].kind==14 {return 1}
             value=m.captions[i]
             out.bytes=value.bytes
             out.length=value.length
@@ -454,6 +473,12 @@ fn store(borrow mut m:Model,kind:u32,id:u32,x:u32,y:u32,width:u32,height:u32,tex
         if m.items[i].id==id {break}
         i=i+1
     }
+    // Validate an image update without changing the model.
+    if kind==15 {
+        if i==m.count {return 3}
+        if m.items[i].kind!=14 {return 1}
+        return 0
+    }
     if kind==4 {
         if i==m.count {return 3}
         if m.items[i].kind!=1 {return 1}
@@ -463,11 +488,11 @@ fn store(borrow mut m:Model,kind:u32,id:u32,x:u32,y:u32,width:u32,height:u32,tex
     if kind==0||kind==5 {
         if i==m.count {return 3}
         if m.items[i].kind>=11&&(text.len==0||!single_line(text)) {return 1}
-        if m.items[i].kind==10 {return 1}
+        if m.items[i].kind==10||m.items[i].kind==14 {return 1}
         if kind==5&&m.items[i].kind==3 {return 1}
         if m.items[i].kind==3&&!single_line(text) {return 1}
     } else {
-        if kind>=11&&(text.len==0||!single_line(text)) {return 1}
+        if kind>=11&&kind<=13&&(text.len==0||!single_line(text)) {return 1}
         if kind==11 {
             if y<30||width<48||height<24||x>=m.min_width||y>=m.min_height {return 1}
             if width>m.min_width-x||height>m.min_height-y {return 1}
@@ -620,7 +645,7 @@ fn hit(borrow m:Model,x:u32,y:u32)->u32 {
         i=i-1
         item=m.items[i]
         r=item.bounds
-        if item.kind!=2&&x>=r.x&&y>=r.y&&x<r.x+r.width&&y<r.y+r.height {
+        if item.kind!=2&&item.kind!=14&&x>=r.x&&y>=r.y&&x<r.x+r.width&&y<r.y+r.height {
             if m.choices[i].disabled {return 0}
             return item.id
         }
@@ -738,6 +763,16 @@ fn palette(dark:bool)->Palette {
     return Palette(0xf5f7fb,0x172b43,0x2455bc,0x346bdb,0x183f94,0x9baec8,0x2455bc,0xffffff,0xc3dcff,0xe6f1ff)
 }
 
+// Source and destination extents are capped at 8192.
+fn contain(box:Rect,width:u32,height:u32)->Rect {
+    var w=box.width
+    var h=box.height
+    if w*height>h*width {w=h*width/height} else {h=w*height/width}
+    if w==0 {w=1}
+    if h==0 {h=1}
+    return Rect(box.x+(box.width-w)/2,box.y+(box.height-h)/2,w,h)
+}
+
 fn paint(borrow m:Model,g:Graphic)->u32:io,alloc {
     colors=palette(luihost.dark(g)!=0)
     // WUI reserves the top 30 points for the draggable caption.
@@ -749,6 +784,15 @@ fn paint(borrow m:Model,g:Graphic)->u32:io,alloc {
         var ink:u32=colors.ink
         var size:u32=26
         var center:u32=0
+        if item.kind==14 {
+            extent=luihost.image_size(g,item.id)
+            if extent!=0 {
+                fit=contain(r,extent/65536,extent%65536)
+                if luihost.blit(g,item.id,fit.x,fit.y,fit.width,fit.height)!=0 {return 6}
+            }
+            i=i+1
+            continue
+        }
         if item.kind==12||item.kind==13 {i=i+1;continue}
         if item.kind==1||item.kind==11 {
             var fill:u32=colors.button
