@@ -47,6 +47,18 @@ pub fn button(w:Window,id:ControlId,text:View<u8>,r:Rect)->Status:io,alloc {
     if !valid(text) {return Status.Failed(Error.Invalid)}
     return status(luihost.add(w,1,id.value,text,r.x,r.y,r.width,r.height))
 }
+pub fn menu(w:Window,id:ControlId,text:View<u8>,r:Rect)->Status:io,alloc {
+    if !valid(text)||!single_line(text) {return Status.Failed(Error.Invalid)}
+    return status(luihost.add(w,11,id.value,text,r.x,r.y,r.width,r.height))
+}
+pub fn menu_item(w:Window,id:ControlId,parent:ControlId,text:View<u8>)->Status:io,alloc {
+    if !valid(text)||!single_line(text) {return Status.Failed(Error.Invalid)}
+    return status(luihost.add(w,12,id.value,text,parent.value,0,0,0))
+}
+pub fn submenu(w:Window,id:ControlId,parent:ControlId,text:View<u8>)->Status:io,alloc {
+    if !valid(text)||!single_line(text) {return Status.Failed(Error.Invalid)}
+    return status(luihost.add(w,13,id.value,text,parent.value,0,0,0))
+}
 pub fn label(w:Window,id:ControlId,text:View<u8>,r:Rect)->Status:io,alloc {
     if !valid(text) {return Status.Failed(Error.Invalid)}
     return status(luihost.add(w,2,id.value,text,r.x,r.y,r.width,r.height))
@@ -337,6 +349,7 @@ fn resize(borrow mut m:Model,width:u32,height:u32)->u32 {
     var tree=m.tree
     if !arrange(borrow mut tree,width,height) {return 1}
     if m.popup!=0 {cancelled=close_combo(borrow mut m,false)}
+    if m.main_menu.owner!=0 {dismissed=close_menu(borrow mut m)}
     m.tree=tree
     m.width=width
     m.height=height
@@ -391,6 +404,8 @@ struct Model {
     thumb:Drag;rail_hover:u32;hover_row:u32
     lists:[ListState;32];cache:[RowText;1024];list_count:u32;pressed_row:u32
     combos:[bool;32];popup:u32;header:Rect;saved:u32
+    menu_parent:[u32;32];menu_count:[u32;32]
+    main_menu:MenuPanel;child_menu:MenuPanel;menu_x:u32;menu_y:u32
     choices:[Choice;32]
     items:[Item;32];captions:[Value;32]
 }
@@ -447,18 +462,39 @@ fn store(borrow mut m:Model,kind:u32,id:u32,x:u32,y:u32,width:u32,height:u32,tex
     }
     if kind==0||kind==5 {
         if i==m.count {return 3}
+        if m.items[i].kind>=11&&(text.len==0||!single_line(text)) {return 1}
         if m.items[i].kind==10 {return 1}
         if kind==5&&m.items[i].kind==3 {return 1}
         if m.items[i].kind==3&&!single_line(text) {return 1}
     } else {
+        if kind>=11&&(text.len==0||!single_line(text)) {return 1}
+        if kind==11 {
+            if y<30||width<48||height<24||x>=m.min_width||y>=m.min_height {return 1}
+            if width>m.min_width-x||height>m.min_height-y {return 1}
+            if y<66&&m.min_height-y-height<36 {return 1}
+        }
         if kind==10&&(width<48||height<36) {return 1}
         if (is_choice(kind)||kind==3)&&(width<32||height<24) {return 1}
         if kind==3&&!single_line(text) {return 1}
-        if width==0||height==0||x>=m.width||y>=m.height {return 1}
-        if width>m.width-x||height>m.height-y {return 1}
         if i<m.count {return 2}
         if i==32 {return 4}
-        m.items[i]=Item(kind,id,Rect(x,y,width,height))
+        if kind==12||kind==13 {
+            // The add bridge passes the parent ID in x for nonvisual entries.
+            var p:u32=0
+            while p<m.count {
+                if m.items[p].id==x {break}
+                p=p+1
+            }
+            if p==m.count {return 3}
+            if m.items[p].kind!=11&&(kind==13||m.items[p].kind!=13) {return 1}
+            m.menu_parent[i]=p+1
+            m.menu_count[p]=m.menu_count[p]+1
+            m.items[i]=Item(kind,id,Rect(0,0,0,0))
+        } else {
+            if width==0||height==0||x>=m.width||y>=m.height {return 1}
+            if width>m.width-x||height>m.height-y {return 1}
+            m.items[i]=Item(kind,id,Rect(x,y,width,height))
+        }
         m.count=i+1
     }
     var data:[u8;4096]=[0;4096]
@@ -542,7 +578,7 @@ fn activate(borrow mut m:Model,index:u32)->u32 {
 // Each radio group has one Tab stop, even before its first selection.
 fn tab_stop(borrow m:Model,index:u32)->bool {
     kind=m.items[index].kind
-    if kind==3||kind==10 {return true}
+    if kind==3||kind==10||kind==11 {return true}
     c=m.choices[index]
     if !is_choice(kind)||c.disabled {return false}
     if c.group==0||c.checked {return true}
@@ -594,6 +630,7 @@ fn hit(borrow m:Model,x:u32,y:u32)->u32 {
 
 // Move, down, up, cancel. Return 0 for idle, 65536 for redraw or the clicked ID.
 fn pointer(borrow mut m:Model,action:u32,x:u32,y:u32)->u32:io,alloc {
+    if m.main_menu.owner!=0 {return menu_pointer(borrow mut m,action,x,y)}
     // Pointer exit during a drag retains capture until mouse-up or focus loss.
     if action==4&&m.thumb.slot!=0 {return 0}
     previous=m.hover
@@ -670,6 +707,7 @@ fn pointer(borrow mut m:Model,action:u32,x:u32,y:u32)->u32:io,alloc {
         if held!=0&&held==target {
             var j:u32=0
             while j<m.count {
+                if m.items[j].id==target&&m.items[j].kind==11 {return open_menu(borrow mut m,j)}
                 if m.items[j].id==target&&m.items[j].kind==10 {
                     if m.combos[j]&&m.popup==0 {return open_combo(borrow mut m,j)}
                     picked=list_hit(m.items[j].bounds,m.lists[j],x,y)
@@ -711,12 +749,14 @@ fn paint(borrow m:Model,g:Graphic)->u32:io,alloc {
         var ink:u32=colors.ink
         var size:u32=26
         var center:u32=0
-        if item.kind==1 {
+        if item.kind==12||item.kind==13 {i=i+1;continue}
+        if item.kind==1||item.kind==11 {
             var fill:u32=colors.button
             if m.hover==item.id {
                 fill=colors.hover
                 if m.pressed==item.id {fill=colors.pressed}
             }
+            if item.kind==11&&m.focus==i+1 {fill=colors.pressed}
             if luihost.fill(g,r.x,r.y,r.width,r.height,fill,8)!=0 {return 6}
             ink=0xffffff
             size=15
@@ -742,6 +782,10 @@ fn paint(borrow m:Model,g:Graphic)->u32:io,alloc {
             }
         }
         i=i+1
+    }
+    if m.main_menu.owner!=0 {
+        if draw_menu(g,m,m.main_menu,colors)!=0 {return 6}
+        if m.child_menu.owner!=0 {return draw_menu(g,m,m.child_menu,colors)}
     }
     if m.popup!=0 {return draw_list(g,m,m.popup-1,colors)}
     return 0
@@ -800,6 +844,10 @@ fn focus_at(borrow mut m:Model,index:u32,x:u32,extend:bool)->u32:io,alloc {
 fn key(borrow mut m:Model,action:u32,shift:u32,insert:View<u8>)->u32:io,alloc {
     if m.thumb.slot!=0 {return 0}
     m.dragging=false
+    if m.main_menu.owner!=0 {
+        if action!=10 {return menu_key(borrow mut m,action)}
+        dismissed=close_menu(borrow mut m)
+    }
     if action==15 {
         if m.popup!=0 {return close_combo(borrow mut m,false)}
         return 0
@@ -830,6 +878,10 @@ fn key(borrow mut m:Model,action:u32,shift:u32,insert:View<u8>)->u32:io,alloc {
     }
     if m.focus==0 {return 0}
     index=m.focus-1
+    if m.items[index].kind==11 {
+        if action==11||action==14||action==13 {return open_menu(borrow mut m,index)}
+        return 0
+    }
     if m.combos[index] {
         if action==11||action==14 {
             if m.popup==0 {return open_combo(borrow mut m,index)}
@@ -1151,6 +1203,7 @@ fn list_key(borrow mut m:Model,i:u32,action:u32)->u32 {
 }
 fn wheel(borrow mut m:Model,x:u32,y:u32,up:u32,steps:u32)->u32 {
     if m.thumb.slot!=0 {return 0}
+    if m.main_menu.owner!=0 {return menu_wheel(borrow mut m,x,y,up!=0,steps)}
     id=hit(m,x,y)
     var i:u32=0
     while i<m.count {
@@ -1269,6 +1322,228 @@ fn draw_combo(g:Graphic,borrow m:Model,i:u32,colors:Palette)->u32:io,alloc {
         var offset=n
         if m.popup==i+1 {offset=5-n}
         if luihost.fill(g,r.x+r.width-24+n,r.y+r.height/2-3+offset,12-n*2,1,colors.ink,0)!=0 {return 6}
+        n=n+1
+    }
+    return 0
+}
+
+// Menu owners are one-based control slots. Only leaf commands emit Click.
+struct MenuPanel {owner:u32;box:Rect;rows:ListState}
+fn no_menu()->MenuPanel {
+    return MenuPanel(0,Rect(0,0,0,0),ListState(0,0,0,0,false))
+}
+fn menu_entry(borrow m:Model,owner:u32,row:u32)->u32 {
+    var i:u32=0
+    var n:u32=0
+    while i<m.count {
+        if m.menu_parent[i]==owner {
+            n=n+1
+            if n==row {return i+1}
+        }
+        i=i+1
+    }
+    return 0
+}
+fn menu_size(count:u32,space:u32)->u32 {
+    if space<36 {return 0}
+    if 4+32*count<=space {return 4+32*count}
+    return 4+32*((space-4)/32)
+}
+fn open_menu(borrow mut m:Model,i:u32)->u32 {
+    count=m.menu_count[i]
+    if count==0 {return 65536}
+    r=m.items[i].bounds
+    var width=m.width/2
+    if width>184 {width=184}
+    // Reserve room on one side for a second panel, even on narrow windows.
+    var x=r.x
+    if x>m.width-width {x=m.width-width}
+    if x<width&&x+width*2>m.width {
+        if x<m.width/2-width/2 {x=m.width-width*2} else {x=width}
+    }
+    below=m.height-r.y-r.height
+    above=r.y-30
+    var y=r.y+r.height
+    var h=menu_size(count,below)
+    if below<4+count*32&&above>below {
+        h=menu_size(count,above)
+        y=r.y-h
+    }
+    m.menu_x=0;m.menu_y=0
+    m.main_menu=MenuPanel(i+1,Rect(x,y,width,h),ListState(count,0,1,0,false))
+    m.child_menu=no_menu()
+    m.focus=i+1
+    m.hover=0
+    m.pressed=0
+    return 65536
+}
+fn close_menu(borrow mut m:Model)->u32 {
+    m.main_menu=no_menu()
+    m.child_menu=no_menu()
+    m.pressed=0
+    m.hover=0
+    return 65536
+}
+fn open_child(borrow mut m:Model,slot:u32)->u32 {
+    if m.child_menu.owner==slot {return 0}
+    count=m.menu_count[slot-1]
+    if count==0 {m.child_menu=no_menu();return 65536}
+    panel=m.main_menu
+    r=panel.box
+    var x=r.x+r.width
+    if x+r.width>m.width {x=r.x-r.width}
+    h=menu_size(count,m.height-30)
+    var y=r.y+32*(panel.rows.picked-1-panel.rows.top)
+    // Fit the whole panel above the bottom edge before clipping any rows.
+    if y+h>m.height {y=m.height-h}
+    m.child_menu=MenuPanel(slot,Rect(x,y,r.width,h),ListState(count,0,1,0,false))
+    return 65536
+}
+fn menu_activate(borrow mut m:Model,slot:u32)->u32 {
+    if slot==0 {return 0}
+    item=m.items[slot-1]
+    if item.kind==13 {return open_child(borrow mut m,slot)}
+    dismissed=close_menu(borrow mut m)
+    return item.id
+}
+fn inside_panel(p:MenuPanel,x:u32,y:u32)->bool {
+    r=p.box
+    return p.owner!=0&&x>=r.x&&x<r.x+r.width&&y>=r.y&&y<r.y+r.height
+}
+// Keep the branch open along a diagonal path to the near edge of a
+// shifted submenu. Clicks and vertical travel always target the actual row.
+fn toward_child(box:Rect,child:Rect,px:u32,py:u32,x:u32,y:u32)->bool {
+    if px<box.x||px>=box.x+box.width||py<box.y||py>=box.y+box.height {return false}
+    var distance:u32=0
+    var dx:u32=0
+    if child.x>box.x {
+        if x<=px {return false}
+        distance=box.x+box.width-px
+        dx=x-px
+    } else {
+        if x>=px {return false}
+        distance=px-box.x+1
+        dx=px-x
+    }
+    if y<py {
+        if py<child.y {return false}
+        return (py-y)*distance<=(py-child.y)*dx
+    }
+    if py>child.y+child.height {return false}
+    return (y-py)*distance<=(child.y+child.height-py)*dx
+}
+fn menu_pointer(borrow mut m:Model,action:u32,x:u32,y:u32)->u32 {
+    if action==3 {return close_menu(borrow mut m)}
+    if action==4 {m.pressed=0;return 0}
+    px=m.menu_x;py=m.menu_y
+    m.menu_x=x;m.menu_y=y
+    child=inside_panel(m.child_menu,x,y)
+    var panel=m.main_menu
+    if child {panel=m.child_menu}
+    if !inside_panel(panel,x,y) {
+        if action==0||action==1 {
+            target=hit(m,x,y)
+            var k:u32=0
+            while k<m.count {
+                if m.items[k].id==target&&m.items[k].kind==11&&k+1!=panel.owner {return open_menu(borrow mut m,k)}
+                k=k+1
+            }
+        }
+        if action==1 {return close_menu(borrow mut m)}
+        if action==2 {m.pressed=0}
+        return 0
+    }
+    r=panel.box
+    s=panel.rows
+    var line:u32=0
+    if y>=r.y+2 {line=(y-r.y-2)/32}
+    if line>=page_size(r) {line=page_size(r)-1}
+    row=s.top+line+1
+    slot=menu_entry(m,panel.owner,row)
+    if slot==0 {return 0}
+    var redraw:u32=0
+    if row!=s.picked {
+        if !child&&action==0&&m.child_menu.owner!=0&&toward_child(r,m.child_menu.box,px,py,x,y) {return 0}
+        panel.rows=ListState(s.count,s.top,row,0,false)
+        if child {m.child_menu=panel} else {m.main_menu=panel;m.child_menu=no_menu()}
+        redraw=65536
+    }
+    if action==1 {m.pressed=slot;redraw=65536}
+    if action==2 {
+        held=m.pressed
+        m.pressed=0
+        if slot==held {return menu_activate(borrow mut m,slot)}
+    }
+    if !child&&m.items[slot-1].kind==13&&m.child_menu.owner!=slot {
+        return open_child(borrow mut m,slot)
+    }
+    return redraw
+}
+fn menu_key(borrow mut m:Model,action:u32)->u32 {
+    child=m.child_menu.owner!=0
+    if action==15||action==3 {
+        if child {m.child_menu=no_menu();m.pressed=0;return 65536}
+        return close_menu(borrow mut m)
+    }
+    var panel=m.main_menu
+    if child {panel=m.child_menu}
+    s=panel.rows
+    if action==11||action==14||action==4 {
+        slot=menu_entry(m,panel.owner,s.picked)
+        if slot==0 {return 0}
+        if action==4&&m.items[slot-1].kind!=13 {return 0}
+        return menu_activate(borrow mut m,slot)
+    }
+    var row=s.picked
+    if action==12 {row=(row+s.count-2)%s.count+1}
+    if action==13 {row=row%s.count+1}
+    if action==5 {row=1}
+    if action==6 {row=s.count}
+    if row==s.picked {return 0}
+    panel.rows=reveal(ListState(s.count,s.top,row,0,false),page_size(panel.box))
+    if child {m.child_menu=panel} else {m.main_menu=panel}
+    m.pressed=0
+    return 65536
+}
+fn menu_wheel(borrow mut m:Model,x:u32,y:u32,up:bool,steps:u32)->u32 {
+    child=inside_panel(m.child_menu,x,y)
+    var panel=m.main_menu
+    if child {panel=m.child_menu}
+    if !inside_panel(panel,x,y) {return 0}
+    s=panel.rows
+    page=page_size(panel.box)
+    top=scroll_index(s.top,last_top(s.count,page),up,steps)
+    if top==s.top {return 0}
+    panel.rows=ListState(s.count,top,top+1,0,false)
+    if child {m.child_menu=panel} else {m.main_menu=panel;m.child_menu=no_menu()}
+    m.pressed=0
+    moved=menu_pointer(borrow mut m,0,x,y)
+    return 65536
+}
+fn draw_menu(g:Graphic,borrow m:Model,panel:MenuPanel,colors:Palette)->u32:io,alloc {
+    r=panel.box
+    s=panel.rows
+    if luihost.fill(g,r.x,r.y,r.width,r.height,colors.edge,7)!=0 {return 6}
+    if luihost.fill(g,r.x+1,r.y+1,r.width-2,r.height-2,colors.field,6)!=0 {return 6}
+    var n:u32=0
+    while n<page_size(r) {
+        row=s.top+n+1
+        slot=menu_entry(m,panel.owner,row)
+        if slot==0 {return 6}
+        y=r.y+2+n*32
+        if s.picked==row {
+            var fill=colors.preview
+            if m.child_menu.owner==slot||m.pressed==slot {fill=colors.selection}
+            if luihost.fill(g,r.x+2,y,r.width-4,32,fill,4)!=0 {return 6}
+        }
+        caption=m.captions[slot-1]
+        bytes=caption.bytes
+        if luihost.text(g,r.x+12,y,r.width-36,32,colors.ink,15,0,0,view bytes[0..caption.length])!=0 {return 6}
+        if m.items[slot-1].kind==13 {
+            var arrow=b">"
+            if r.x+r.width*2>m.width {arrow=b"<"}
+            if luihost.text(g,r.x+r.width-22,y,18,32,colors.ink,15,1,0,arrow)!=0 {return 6}
+        }
         n=n+1
     }
     return 0

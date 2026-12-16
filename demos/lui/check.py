@@ -9,7 +9,7 @@ from build import HERE, build
 wui, library = map(Path, sys.argv[1:])
 with tempfile.TemporaryDirectory() as tmp:
     for opt in ('0', '2'):
-        for app in ('combo_demo', 'contract', 'counter', 'form', 'settings', 'list_demo', 'callback_form'):
+        for app in ('menu_demo', 'combo_demo', 'contract', 'counter', 'form', 'settings', 'list_demo', 'callback_form'):
             print(f'LUI {app} O{opt}', flush=True)
             exe = Path(tmp)/app
             build(wui, library, exe, opt, HERE/(app+'.liza'), smoke=app != 'contract')
