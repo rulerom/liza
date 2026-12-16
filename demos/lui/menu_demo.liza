@@ -1,0 +1,79 @@
+import lui
+import handlers
+
+struct State {last:u32}
+
+fn choose(borrow mut state:State,id:u32,kind:lui.Kind)->u32 {
+    state.last=id
+    return id
+}
+
+fn ok(status:lui.Status)->bool {
+    match status {lui.Status.Done=>{return true} lui.Status.Failed(e)=>{return false}}
+}
+
+fn run(w:lui.Window)->u32:io,alloc {
+    var state=State(0)
+    var h=handlers.create<State,32>(choose)
+    var i:u32=1
+    while i<=22 {
+        if i%11!=1&&i%11!=5 {
+            if !handlers.on_click(borrow mut h,lui.ControlId(i),choose) {closed=lui.destroy(move w);return 2}
+        }
+        i=i+1
+    }
+    var result:u32=0
+    while true {
+        match handlers.dispatch(w,h,borrow mut state) {
+            lui.Action.Close=>{break}
+            lui.Action.Failed(e)=>{result=3;break}
+            lui.Action.Handled(code)=>{
+                match lui.read_text(w,lui.ControlId(state.last)) {
+                    Err(e)=>{result=4;break}
+                    Ok(value)=>{
+                        bytes=value.bytes
+                        if !ok(lui.set_text(w,lui.ControlId(24),view bytes[0..value.length])) {result=5;break}
+                    }
+                }
+            }
+            lui.Action.Click(id)=>{if id.value==25 {break}}
+            lui.Action.Change(id)=>{}
+        }
+    }
+    if !ok(lui.destroy(move w)) {return 6}
+    return result
+}
+
+fn main()->u32:io,alloc {
+    match lui.window(b"Liza / Menu",500,336) {
+        Err(e)=>{return 1}
+        Ok(w)=>{
+            if !ok(lui.menu(w,lui.ControlId(1),b"Cities",lui.Rect(24,48,120,36))) {closed=lui.destroy(move w);return 7}
+            if !ok(lui.menu_item(w,lui.ControlId(2),lui.ControlId(1),b"Tomsk")) {closed=lui.destroy(move w);return 8}
+            if !ok(lui.menu_item(w,lui.ControlId(3),lui.ControlId(1),b"Moscow")) {closed=lui.destroy(move w);return 8}
+            if !ok(lui.menu_item(w,lui.ControlId(4),lui.ControlId(1),b"Kazan")) {closed=lui.destroy(move w);return 8}
+            if !ok(lui.submenu(w,lui.ControlId(5),lui.ControlId(1),b"More")) {closed=lui.destroy(move w);return 8}
+            if !ok(lui.menu_item(w,lui.ControlId(6),lui.ControlId(5),b"Novosibirsk")) {closed=lui.destroy(move w);return 8}
+            if !ok(lui.menu_item(w,lui.ControlId(7),lui.ControlId(5),b"Omsk")) {closed=lui.destroy(move w);return 8}
+            if !ok(lui.menu_item(w,lui.ControlId(8),lui.ControlId(5),b"Irkutsk")) {closed=lui.destroy(move w);return 8}
+            if !ok(lui.menu_item(w,lui.ControlId(9),lui.ControlId(5),b"Krasnoyarsk")) {closed=lui.destroy(move w);return 8}
+            if !ok(lui.menu_item(w,lui.ControlId(10),lui.ControlId(5),b"Yakutsk")) {closed=lui.destroy(move w);return 8}
+            if !ok(lui.menu_item(w,lui.ControlId(11),lui.ControlId(5),b"Sochi")) {closed=lui.destroy(move w);return 8}
+            if !ok(lui.menu(w,lui.ControlId(12),b"Colors",lui.Rect(356,48,120,36))) {closed=lui.destroy(move w);return 7}
+            if !ok(lui.menu_item(w,lui.ControlId(13),lui.ControlId(12),b"Indigo")) {closed=lui.destroy(move w);return 8}
+            if !ok(lui.menu_item(w,lui.ControlId(14),lui.ControlId(12),b"Teal")) {closed=lui.destroy(move w);return 8}
+            if !ok(lui.menu_item(w,lui.ControlId(15),lui.ControlId(12),b"Amber")) {closed=lui.destroy(move w);return 8}
+            if !ok(lui.submenu(w,lui.ControlId(16),lui.ControlId(12),b"More")) {closed=lui.destroy(move w);return 8}
+            if !ok(lui.menu_item(w,lui.ControlId(17),lui.ControlId(16),b"Scarlet")) {closed=lui.destroy(move w);return 8}
+            if !ok(lui.menu_item(w,lui.ControlId(18),lui.ControlId(16),b"Rose")) {closed=lui.destroy(move w);return 8}
+            if !ok(lui.menu_item(w,lui.ControlId(19),lui.ControlId(16),b"Lavender")) {closed=lui.destroy(move w);return 8}
+            if !ok(lui.menu_item(w,lui.ControlId(20),lui.ControlId(16),b"Mint")) {closed=lui.destroy(move w);return 8}
+            if !ok(lui.menu_item(w,lui.ControlId(21),lui.ControlId(16),b"Cyan")) {closed=lui.destroy(move w);return 8}
+            if !ok(lui.menu_item(w,lui.ControlId(22),lui.ControlId(16),b"Azure")) {closed=lui.destroy(move w);return 8}
+            if !ok(lui.label(w,lui.ControlId(23),b"Last command",lui.Rect(24,128,452,38))) {closed=lui.destroy(move w);return 9}
+            if !ok(lui.label(w,lui.ControlId(24),b"Choose a city or color",lui.Rect(24,172,452,44))) {closed=lui.destroy(move w);return 9}
+            if !ok(lui.button(w,lui.ControlId(25),b"Close",lui.Rect(24,270,452,42))) {closed=lui.destroy(move w);return 9}
+            return run(move w)
+        }
+    }
+}
