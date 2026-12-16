@@ -6,8 +6,8 @@ separate-compilation ABI, module globals, or changes to value semantics.
 from dataclasses import replace
 from pathlib import Path
 from .frontend import (Parser, Program, CompileError, Token, Expr, Statement,
-                       Update, Conditional, While, Match, LoopControl, Scope, Destructure, Struct, Enum)
-from .types import SCALAR_TYPES, is_array, is_view, element_type, array_length, generic_args, type_application
+                       Update, Conditional, While, Match, LoopControl, Scope, Destructure, Struct, Enum, Function)
+from .types import is_function, map_function, SCALAR_TYPES, is_array, is_view, element_type, array_length, generic_args, type_application
 
 BUILTINS = set(SCALAR_TYPES) | {'HmacError','process.Child','ProcessError','ProcessExitKind','ProcessExit','ProcessCommand','ProcessDone','ProcessCloseFailure','FsError','FileKind','FileInfo','FrameState','FrameStep','FrameError','net.Address','net.Listener','net.Stream','net.DatagramSocket','net.Reactor','tls.Session','TlsError','TlsStep','TlsOutcome','TlsState','TlsRead','net.Connection','ReactorError','NetError','UdpError','Text','File','Arg','Path','IoError','IoFailure','FileError',
     'FileFailure','FileBuffer','FileChunk','FileCreateError','FileWriteError','FileWriteFailure','memory.Region','MemoryError','vec.Done','vec.Error',
@@ -115,6 +115,8 @@ def load_program(source, project_root=None, *, native_namespaces=(), native_reso
             raise CompileError(token,f'unknown or unimported declaration {name!r}')
 
         def type_name(t, token, exported=False, allow_capacity=False):
+            if is_function(t):
+                return map_function(t, lambda a: type_name(a, token, exported))
             if module+'.'+t in combined.native_resources:
                 return module+'.'+t
             if t in combined.native_resources and t.rsplit('.',1)[0] in imports:
@@ -167,6 +169,10 @@ def load_program(source, project_root=None, *, native_namespaces=(), native_reso
                 path=chain(node)
                 # Imported enum constants have no call parentheses.
                 if path and path.split('.')[0] in heads:
+                    if path.rsplit('.', 1)[0] in imports:
+                        canonical, decl = resolve(path, node.token)
+                        if isinstance(decl, Function):
+                            return Expr(replace(node.token, text=canonical), 'name', [])
                     qualified=variant(path,node.token)
                     return Expr(replace(node.token,text=qualified),'variant',[])
             node.args=[expression(a) for a in node.args]
@@ -179,6 +185,11 @@ def load_program(source, project_root=None, *, native_namespaces=(), native_reso
                     node.type_args=[type_name(t,node.token,allow_capacity=True) for t in node.type_args]
                     return node
                 owner = name.rsplit('.',1)[0] if '.' in name else ''
+                if name.split('.')[0] not in heads and name.split('.')[0] not in declared:
+                    # Defer local lookup without granting access to unimported symbols.
+                    if node.type_args:
+                        raise CompileError(node.token, 'unknown or unimported declaration '+name)
+                    return node.as_invocation()
                 enum_decl = declared.get(owner)
                 for imported in sorted(imports,key=len,reverse=True):
                     if owner.startswith(imported+'.'):

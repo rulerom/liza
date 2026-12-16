@@ -32,13 +32,52 @@ def convert_integer(value, target, mode):
     return value
 
 
+def is_function(t):
+    return t.startswith('fn<')
+
+
+def function_type(params, result, contract):
+    """Balanced canonical encoding, including nested callbacks and effect sets."""
+    parts = [mode+'<'+t+'>' for mode, t in params]
+    parts.extend([result, '!'+('+'.join(sorted(effects(contract))) or 'pure')])
+    return 'fn<'+','.join(parts)+'>'
+
+
+def function_parts(t):
+    parts = type_application(t)[1]
+    params = [(p.split('<', 1)[0], p[p.index('<')+1:-1]) for p in parts[:-2]]
+    return params, parts[-2], parts[-1][1:].replace('+', ',')
+
+
+def display_type(t):
+    if is_function(t):
+        params, result, contract = function_parts(t)
+        prefixes = {'value': '', 'readonly': 'borrow ', 'mutable': 'borrow mut '}
+        args = ','.join(prefixes[m]+display_type(p) for m,p in params)
+        output = display_type(result)
+        if is_function(result):
+            output = '('+output+')'
+        return 'fn('+args+')->'+output+('' if contract == 'pure' else ':'+contract)
+    if is_array(t):
+        return '['+display_type(element_type(t))+';'+t[1:-1].rsplit(';', 1)[1]+']'
+    app = type_application(t)
+    if app:
+        return app[0]+'<'+','.join(map(display_type, app[1]))+'>'
+    return t
+
+
+def map_function(t, transform):
+    params, result, contract = function_parts(t)
+    return function_type([(m, transform(p)) for m, p in params], transform(result), contract)
+
+
 def value_properties(type_name):
     """Semantic capabilities, independent of byte size and target layout."""
     if type_name in ('Arg', 'Path'):
         return {'copyable': True, 'implicit_copy': True, 'process_borrow': True}
     if type_name in ('File','net.Listener','net.Stream','net.DatagramSocket','net.Reactor','tls.Session','process.Child'):
         return {'copyable': False, 'implicit_copy': False}
-    if type_name not in SCALAR_TYPES + ('Text','net.Connection'):
+    if not is_function(type_name) and type_name not in SCALAR_TYPES + ('Text','net.Connection'):
         raise ValueError(f'unknown value type: {type_name}')
     return {'copyable': True, 'implicit_copy': True}
 

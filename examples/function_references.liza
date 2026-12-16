@@ -1,0 +1,26 @@
+struct Handler {
+    apply:fn(u32)->u32
+}
+
+fn square(x:u32)->u32 {
+    return x*x
+}
+
+fn choose(enabled:bool)->Option<fn(u32)->u32> {
+    if enabled {return Some(square)}
+    return None
+}
+
+fn apply(f:fn(u32)->u32,x:u32)->u32 {
+    return f(x)
+}
+
+fn main()->u32 {
+    match choose(true) {
+        Some(f)=>{
+            handler=Handler(f)
+            return handler.apply(3)+apply(f,4)
+        }
+        None=>{return 0}
+    }
+}

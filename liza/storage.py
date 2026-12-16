@@ -220,7 +220,7 @@ def owned_variant(fn, structs, large):
     # wrapper/projection. Unrelated materialization/calls use the ordinary ABI.
     output_names={o.result for o in returns}
     for o in a.ops.values():
-        if large(o.type) and o.op in ('call','array.repeat','array.construct','struct.construct','variant.construct') and o.result not in output_names:
+        if large(o.type) and o.op in ('call','call.indirect','array.repeat','array.construct','struct.construct','variant.construct') and o.result not in output_names:
             return None
     for n in versions:
         plan.aliases[n]='$return'
