@@ -1,0 +1,29 @@
+import events.callbacks
+
+struct Settings {level:u32}
+struct Change {amount:u32}
+
+fn unhandled(borrow mut state:Settings,id:u32,event:Change)->u32 {
+    return 0
+}
+
+fn increase(borrow mut state:Settings,id:u32,event:Change)->u32 {
+    state.level=state.level+event.amount
+    return state.level
+}
+
+fn main()->u32 {
+    var handlers=events.callbacks.create<Settings,Change,4>(unhandled)
+    if !events.callbacks.on(borrow mut handlers,1,increase) {return 1}
+
+    var first=Settings(10)
+    var second=Settings(20)
+    a=events.callbacks.dispatch(handlers,borrow mut first,1,Change(3))
+    b=events.callbacks.dispatch(handlers,borrow mut second,1,Change(5))
+    if a!=13 || b!=25 || first.level!=13 || second.level!=25 {return 2}
+
+    if !events.callbacks.off(borrow mut handlers,1) {return 3}
+    c=events.callbacks.dispatch(handlers,borrow mut first,1,Change(7))
+    if c!=0 || first.level!=13 {return 4}
+    return 0
+}

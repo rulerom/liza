@@ -1,0 +1,26 @@
+// CB2. The registry owns code addresses. The caller owns the context.
+pub struct Registry<S:copyable,E:copyable,N:u32> {
+    fallback:fn(borrow mut S,u32,E)->u32
+    handlers:[fn(borrow mut S,u32,E)->u32;N]
+}
+
+pub fn create<S:copyable,E:copyable,N:u32>(fallback:fn(borrow mut S,u32,E)->u32)->Registry<S,E,N> {
+    return Registry<S,E,N>(fallback,[fallback;N])
+}
+
+pub fn on<S:copyable,E:copyable,N:u32>(borrow mut registry:Registry<S,E,N>,id:u32,handler:fn(borrow mut S,u32,E)->u32)->bool {
+    if id>=N {return false}
+    registry.handlers[id]=handler
+    return true
+}
+
+pub fn off<S:copyable,E:copyable,N:u32>(borrow mut registry:Registry<S,E,N>,id:u32)->bool {
+    if id>=N {return false}
+    registry.handlers[id]=registry.fallback
+    return true
+}
+
+pub fn dispatch<S:copyable,E:copyable,N:u32>(borrow registry:Registry<S,E,N>,borrow mut state:S,id:u32,event:E)->u32 {
+    if id>=N {return registry.fallback(borrow mut state,id,event)}
+    return registry.handlers[id](borrow mut state,id,event)
+}

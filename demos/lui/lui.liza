@@ -95,6 +95,17 @@ pub fn next_event(w:Window)->Event:io,alloc {
     if code>65535 {return Event.Failed(Error.Backend)}
     return Event.Click(ControlId(code))
 }
+// Separate exhaustive sum so v1 Event matches stay source compatible.
+pub enum Action { Click(ControlId); Change(ControlId); Close; Failed(Error); Handled(u32) }
+pub enum Kind { Click; Change }
+
+pub fn next_action(w:Window)->Action:io,alloc {
+    code=luihost.wait_change(w)
+    if code==0 {return Action.Close}
+    if code<=65535 {return Action.Click(ControlId(code))}
+    if code>196608&&code<=262143 {return Action.Change(ControlId(code-196608))}
+    return Action.Failed(Error.Backend)
+}
 pub fn destroy(w:Window)->Status:io,alloc {
     return status(luihost.destroy(move w))
 }
@@ -176,11 +187,14 @@ pub enum ListEvent {Rows(Rows);Changed(ControlId);Activate(ControlId);Click(Cont
 pub enum Selection {Empty;Index(u32)}
 
 pub fn list(w:Window,id:ControlId,count:u32,r:Rect)->Status:io,alloc {
-    return status(luihost.list(w,id.value,0,r.x,r.y,r.width,r.height,count))
+    return status(luihost.list(w,id.value,0,r.x,r.y,r.width,r.height,count,0))
 }
 pub fn list_in(w:Window,id:ControlId,count:u32,parent:Group,size:Size)->Status:io,alloc {
     if parent.value==0 {return Status.Failed(Error.Invalid)}
-    return status(luihost.list(w,id.value,parent.value,0,0,size.width,size.height,count))
+    return status(luihost.list(w,id.value,parent.value,0,0,size.width,size.height,count,0))
+}
+pub fn combo_box(w:Window,id:ControlId,count:u32,r:Rect)->Status:io,alloc {
+    return status(luihost.list(w,id.value,0,r.x,r.y,r.width,r.height,count,1))
 }
 pub fn list_row(w:Window,id:ControlId,index:u32,text:View<u8>)->Status:io,alloc {
     if text.len>128||!valid(text)||!single_line(text) {return Status.Failed(Error.Invalid)}
@@ -322,6 +336,7 @@ fn resize(borrow mut m:Model,width:u32,height:u32)->u32 {
     if width==m.width&&height==m.height {return 0}
     var tree=m.tree
     if !arrange(borrow mut tree,width,height) {return 1}
+    if m.popup!=0 {cancelled=close_combo(borrow mut m,false)}
     m.tree=tree
     m.width=width
     m.height=height
@@ -373,8 +388,9 @@ struct Model {
     width:u32;height:u32;count:u32
     hover:u32;pressed:u32
     focus:u32;cursor:u32;anchor:u32;submit:u32;dragging:bool
-    thumb:Drag;rail_hover:u32
+    thumb:Drag;rail_hover:u32;hover_row:u32
     lists:[ListState;32];cache:[RowText;1024];list_count:u32;pressed_row:u32
+    combos:[bool;32];popup:u32;header:Rect;saved:u32
     choices:[Choice;32]
     items:[Item;32];captions:[Value;32]
 }
@@ -557,6 +573,12 @@ fn choice_key(borrow mut m:Model,index:u32,action:u32)->u32 {
 
 // Last interactive control drawn wins. Labels are transparent to the pointer.
 fn hit(borrow m:Model,x:u32,y:u32)->u32 {
+    if m.popup!=0 {
+        active=m.items[m.popup-1]
+        box=active.bounds
+        if x>=box.x&&x<box.x+box.width&&y>=box.y&&y<box.y+box.height {return active.id}
+        return 0
+    }
     var i=m.count
     while i>0 {
         i=i-1
@@ -575,10 +597,13 @@ fn pointer(borrow mut m:Model,action:u32,x:u32,y:u32)->u32:io,alloc {
     // Pointer exit during a drag retains capture until mouse-up or focus loss.
     if action==4&&m.thumb.slot!=0 {return 0}
     previous=m.hover
+    old_row=m.hover_row
+    m.hover_row=0
     old_rail=m.rail_hover
     m.rail_hover=0
     held=m.pressed
     target=hit(m,x,y)
+    if m.popup!=0&&(action==3||(action==1&&target==0)) {return close_combo(borrow mut m,false)}
     m.hover=target
     was_dragging=m.thumb.slot!=0
     if was_dragging {
@@ -596,7 +621,12 @@ fn pointer(borrow mut m:Model,action:u32,x:u32,y:u32)->u32:io,alloc {
         var k:u32=0
         while k<m.count {
             if m.items[k].id==target&&m.items[k].kind==10 {
-                if on_rail(m.items[k].bounds,m.lists[k],x) {m.rail_hover=target}
+                if !m.combos[k]||m.popup!=0 {
+                    r=m.items[k].bounds
+                    s=m.lists[k]
+                    if on_rail(r,s,x) {m.rail_hover=target}
+                    m.hover_row=visible_row(r,s,x,y)
+                }
                 break
             }
             k=k+1
@@ -614,6 +644,7 @@ fn pointer(borrow mut m:Model,action:u32,x:u32,y:u32)->u32:io,alloc {
         while i<m.count {
             if m.items[i].id==target&&m.items[i].kind==10 {
                 m.focus=i+1
+                if m.combos[i]&&m.popup==0 {m.pressed=target;return 65536}
                 if on_rail(m.items[i].bounds,m.lists[i],x) {
                     m.rail_hover=target
                     return rail_down(borrow mut m,i,y)
@@ -640,9 +671,12 @@ fn pointer(borrow mut m:Model,action:u32,x:u32,y:u32)->u32:io,alloc {
             var j:u32=0
             while j<m.count {
                 if m.items[j].id==target&&m.items[j].kind==10 {
+                    if m.combos[j]&&m.popup==0 {return open_combo(borrow mut m,j)}
                     picked=list_hit(m.items[j].bounds,m.lists[j],x,y)
                     if picked==0||picked!=m.pressed_row {return 65536}
-                    return choose_row(borrow mut m,j,picked)
+                    code=choose_row(borrow mut m,j,picked)
+                    if m.combos[j] {return close_combo(borrow mut m,true)}
+                    return code
                 }
                 if m.items[j].id==target&&is_choice(m.items[j].kind) {return activate(borrow mut m,j)}
                 j=j+1
@@ -651,19 +685,19 @@ fn pointer(borrow mut m:Model,action:u32,x:u32,y:u32)->u32:io,alloc {
         }
     }
     if action==3||action==4 {m.hover=0;m.pressed=0;m.dragging=false}
-    if was_dragging||old_rail!=m.rail_hover||previous!=m.hover||held!=m.pressed {return 65536}
+    if was_dragging||old_row!=m.hover_row||old_rail!=m.rail_hover||previous!=m.hover||held!=m.pressed {return 65536}
     return 0
 }
 
 struct Palette {
     background:u32;ink:u32;button:u32;hover:u32;pressed:u32
-    edge:u32;focus:u32;field:u32;selection:u32
+    edge:u32;focus:u32;field:u32;selection:u32;preview:u32
 }
 fn palette(dark:bool)->Palette {
     if dark {
-        return Palette(0x171d29,0xf2f5fc,0x325fc2,0x3e6bcf,0x244798,0x72829c,0x89b4ff,0x0d1320,0x335589)
+        return Palette(0x171d29,0xf2f5fc,0x325fc2,0x3e6bcf,0x244798,0x72829c,0x89b4ff,0x0d1320,0x335589,0x243b59)
     }
-    return Palette(0xf5f7fb,0x172b43,0x2455bc,0x346bdb,0x183f94,0x9baec8,0x2455bc,0xffffff,0xc3dcff)
+    return Palette(0xf5f7fb,0x172b43,0x2455bc,0x346bdb,0x183f94,0x9baec8,0x2455bc,0xffffff,0xc3dcff,0xe6f1ff)
 }
 
 fn paint(borrow m:Model,g:Graphic)->u32:io,alloc {
@@ -689,7 +723,11 @@ fn paint(borrow m:Model,g:Graphic)->u32:io,alloc {
             center=1
         }
         if item.kind==10 {
-            if draw_list(g,m,i,colors)!=0 {return 6}
+            if m.combos[i] {
+                if draw_combo(g,m,i,colors)!=0 {return 6}
+            } else {
+                if draw_list(g,m,i,colors)!=0 {return 6}
+            }
         } else {
             caption=m.captions[i]
             bytes=caption.bytes
@@ -705,6 +743,7 @@ fn paint(borrow m:Model,g:Graphic)->u32:io,alloc {
         }
         i=i+1
     }
+    if m.popup!=0 {return draw_list(g,m,m.popup-1,colors)}
     return 0
 }
 
@@ -761,7 +800,12 @@ fn focus_at(borrow mut m:Model,index:u32,x:u32,extend:bool)->u32:io,alloc {
 fn key(borrow mut m:Model,action:u32,shift:u32,insert:View<u8>)->u32:io,alloc {
     if m.thumb.slot!=0 {return 0}
     m.dragging=false
+    if action==15 {
+        if m.popup!=0 {return close_combo(borrow mut m,false)}
+        return 0
+    }
     if action==10 {
+        if m.popup!=0 {cancelled=close_combo(borrow mut m,false)}
         var i=m.focus
         if shift!=0 {
             i=m.count
@@ -786,6 +830,14 @@ fn key(borrow mut m:Model,action:u32,shift:u32,insert:View<u8>)->u32:io,alloc {
     }
     if m.focus==0 {return 0}
     index=m.focus-1
+    if m.combos[index] {
+        if action==11||action==14 {
+            if m.popup==0 {return open_combo(borrow mut m,index)}
+            return close_combo(borrow mut m,true)
+        }
+        if action!=5&&action!=6&&action!=12&&action!=13 {return 0}
+        if m.popup==0 {opened=open_combo(borrow mut m,index)}
+    }
     if m.items[index].kind==10 {return list_key(borrow mut m,index,action)}
     if is_choice(m.items[index].kind) {return choice_key(borrow mut m,index,action)}
     if action==11 {return m.submit}
@@ -830,9 +882,15 @@ fn key(borrow mut m:Model,action:u32,shift:u32,insert:View<u8>)->u32:io,alloc {
     while j<start {out[j]=text[j];j=j+1}
     while j<start+insert.len {out[j]=insert[j-start];j=j+1}
     while j<length {out[j]=text[end+(j-start-insert.len)];j=j+1}
-    m.captions[index]=Value(out,length)
     m.cursor=start+insert.len;m.anchor=m.cursor
-    return 65536
+    // Replacing a selection with identical bytes only changes the caret.
+    if length==text.len {
+        var k=start
+        while k<m.cursor&&text[k]==out[k] {k=k+1}
+        if k==m.cursor {return 65536}
+    }
+    m.captions[index]=Value(out,length)
+    return 196608+m.items[index].id
 }
 
 fn draw_input(g:Graphic,colors:Palette,r:Rect,focused:bool,cursor:u32,anchor:u32,text:View<u8>)->u32:io,alloc {
@@ -905,7 +963,11 @@ fn reveal(s:ListState,page:u32)->ListState {
     }
     return ListState(s.count,top,s.picked,s.base,s.dirty||top!=s.top)
 }
-fn add_list(borrow mut m:Model,id:u32,parent:u32,x:u32,y:u32,width:u32,height:u32,count:u32)->u32 {
+fn add_list(borrow mut m:Model,id:u32,parent:u32,x:u32,y:u32,width:u32,height:u32,count:u32,combo:u32)->u32 {
+    if combo!=0 {
+        if count==0||count>256||parent!=0||y<32||y>=m.height||height>m.height-y {return 1}
+        if y<68&&m.height-y-height<36 {return 1}
+    }
     if count>1000000 {return 1}
     if m.list_count==4 {return 4}
     slot=m.count
@@ -917,6 +979,10 @@ fn add_list(borrow mut m:Model,id:u32,parent:u32,x:u32,y:u32,width:u32,height:u3
     }
     if code!=0 {return code}
     m.lists[slot]=ListState(count,0,0,m.list_count*256,true)
+    if combo!=0 {
+        m.combos[slot]=true
+        m.lists[slot]=ListState(count,0,1,m.list_count*256,false)
+    }
     m.list_count=m.list_count+1
     return 0
 }
@@ -924,7 +990,7 @@ fn request(borrow mut m:Model,borrow mut rows:Rows)->u32 {
     var i:u32=0
     while i<m.count {
         s=m.lists[i]
-        if s.dirty {
+        if s.dirty&&!m.combos[i] {
             m.lists[i]=ListState(s.count,s.top,s.picked,s.base,false)
             if s.count>0 {
                 rows.id=ControlId(m.items[i].id)
@@ -951,6 +1017,13 @@ fn list_op(borrow mut m:Model,id:u32,op:u32,value:u32,text:View<u8>)->u32 {
     if m.items[i].kind!=10 {return 1}
     s=m.lists[i]
     page=page_size(m.items[i].bounds)
+    if m.combos[i] {
+        if op==2 {return 1}
+        if m.popup==i+1 {
+            if op==0 {return 100+m.saved}
+            if op==3&&value<s.count {m.saved=value+1}
+        }
+    }
     if op==0 {return 100+s.picked}
     if op==2 {
         if value>1000000 {return 1}
@@ -971,7 +1044,7 @@ fn list_op(borrow mut m:Model,id:u32,op:u32,value:u32,text:View<u8>)->u32 {
         m.lists[i]=reveal(ListState(s.count,s.top,value+1,s.base,s.dirty),page)
         return 0
     }
-    if value<s.top||value>=s.top+page||text.len>128 {return 1}
+    if (!m.combos[i]&&(value<s.top||value>=s.top+page))||text.len>128 {return 1}
     var bytes:[u8;128]=[0;128]
     var j:u32=0
     while j<text.len {bytes[j]=text[j];j=j+1}
@@ -1006,15 +1079,18 @@ fn move_top(borrow mut m:Model,i:u32,top:u32)->u32 {
     m.pressed=0
     return 65536
 }
+fn scroll_index(index:u32,last:u32,up:bool,steps:u32)->u32 {
+    if up {
+        if steps>index {return 0}
+        return index-steps
+    }
+    if steps>last-index {return last}
+    return index+steps
+}
 fn scroll_by(borrow mut m:Model,i:u32,up:bool,steps:u32)->u32 {
     s=m.lists[i]
     last=last_top(s.count,page_size(m.items[i].bounds))
-    var top=s.top
-    if up {
-        if steps>top {top=0} else {top=top-steps}
-    } else {
-        if steps>last-top {top=last} else {top=top+steps}
-    }
+    top=scroll_index(s.top,last,up,steps)
     return move_top(borrow mut m,i,top)
 }
 fn rail_down(borrow mut m:Model,i:u32,y:u32)->u32 {
@@ -1047,11 +1123,17 @@ fn list_hit(r:Rect,s:ListState,x:u32,y:u32)->u32 {
     if row>=page_size(r)||s.top+row>=s.count {return 0}
     return s.top+row+1
 }
+// One-based viewport position stays under the cursor as the list scrolls.
+fn visible_row(r:Rect,s:ListState,x:u32,y:u32)->u32 {
+    picked=list_hit(r,s,x,y)
+    if picked==0 {return 0}
+    return picked-s.top
+}
 fn choose_row(borrow mut m:Model,i:u32,picked:u32)->u32 {
     s=m.lists[i]
     item=m.items[i]
     m.lists[i]=reveal(ListState(s.count,s.top,picked,s.base,s.dirty),page_size(item.bounds))
-    if picked==s.picked {return 65536}
+    if m.combos[i]||picked==s.picked {return 65536}
     return 65536+item.id
 }
 fn list_key(borrow mut m:Model,i:u32,action:u32)->u32 {
@@ -1073,7 +1155,21 @@ fn wheel(borrow mut m:Model,x:u32,y:u32,up:u32,steps:u32)->u32 {
     var i:u32=0
     while i<m.count {
         if m.items[i].id==id&&m.items[i].kind==10 {
-            return scroll_by(borrow mut m,i,up!=0,steps)
+            if m.combos[i]&&m.popup==0 {
+                s=m.lists[i]
+                picked=scroll_index(s.picked-1,s.count-1,up!=0,steps)+1
+                if picked==s.picked {return 0}
+                updated=choose_row(borrow mut m,i,picked)
+                return 262144+id
+            }
+            moved=scroll_by(borrow mut m,i,up!=0,steps)
+            row=visible_row(m.items[i].bounds,m.lists[i],x,y)
+            if m.hover!=id||m.hover_row!=row {
+                m.hover=id
+                m.hover_row=row
+                return 65536
+            }
+            return moved
         }
         i=i+1
     }
@@ -1095,6 +1191,10 @@ fn draw_list(g:Graphic,borrow m:Model,i:u32,colors:Palette)->u32:io,alloc {
         y=r.y+2+n*32
         if s.picked==index+1 {
             if luihost.fill(g,r.x+2,y,content,32,colors.selection,4)!=0 {return 6}
+        } else {
+            if m.hover==m.items[i].id&&m.hover_row==n+1 {
+                if luihost.fill(g,r.x+2,y,content,32,colors.preview,4)!=0 {return 6}
+            }
         }
         row=m.cache[s.base+index%256]
         if row.tag==index+1 {
@@ -1110,6 +1210,66 @@ fn draw_list(g:Graphic,borrow m:Model,i:u32,colors:Palette)->u32:io,alloc {
         if m.thumb.slot==i+1 {color=colors.hover}
         if luihost.fill(g,r.x+r.width-17,r.y+4,14,r.height-8,colors.background,7)!=0 {return 6}
         if luihost.fill(g,r.x+r.width-15,bar.start,10,bar.length,color,5)!=0 {return 6}
+    }
+    return 0
+}
+
+// A popup borrows the list slot for its viewport. Keep the committed
+// selection separate from the highlighted row until Enter or mouse-up.
+fn open_combo(borrow mut m:Model,i:u32)->u32 {
+    item=m.items[i]
+    r=item.bounds
+    s=m.lists[i]
+    below=m.height-r.y-r.height
+    above=r.y-32
+    var rows=s.count
+    if rows>6 {rows=6}
+    var space=below
+    if below<4+rows*32&&above>below {space=above}
+    if rows>(space-4)/32 {rows=(space-4)/32}
+    h=4+rows*32
+    var y=r.y+r.height
+    if space>below {y=r.y-h}
+    m.header=r
+    m.saved=s.picked
+    m.hover_row=0
+    m.popup=i+1
+    m.items[i]=Item(10,item.id,Rect(r.x,y,r.width,h))
+    m.lists[i]=reveal(s,rows)
+    return 65536
+}
+fn close_combo(borrow mut m:Model,commit:bool)->u32 {
+    i=m.popup-1
+    id=m.items[i].id
+    s=m.lists[i]
+    m.items[i]=Item(10,id,m.header)
+    m.popup=0
+    m.thumb=Drag(0,0,0,0)
+    m.hover=0
+    m.pressed=0
+    m.rail_hover=0
+    if !commit {m.lists[i]=ListState(s.count,s.top,m.saved,s.base,false)}
+    if commit&&s.picked!=m.saved {return 262144+id}
+    return 65536
+}
+fn draw_combo(g:Graphic,borrow m:Model,i:u32,colors:Palette)->u32:io,alloc {
+    s=m.lists[i]
+    var r=m.items[i].bounds
+    var picked=s.picked
+    if m.popup==i+1 {r=m.header;picked=m.saved}
+    var edge=colors.edge
+    if m.focus==i+1||m.hover==m.items[i].id {edge=colors.focus}
+    if luihost.fill(g,r.x,r.y,r.width,r.height,edge,7)!=0 {return 6}
+    if luihost.fill(g,r.x+1,r.y+1,r.width-2,r.height-2,colors.field,6)!=0 {return 6}
+    row=m.cache[s.base+picked-1]
+    bytes=row.bytes
+    if luihost.text(g,r.x+12,r.y,r.width-44,r.height,colors.ink,16,0,0,view bytes[0..row.length])!=0 {return 6}
+    var n:u32=0
+    while n<6 {
+        var offset=n
+        if m.popup==i+1 {offset=5-n}
+        if luihost.fill(g,r.x+r.width-24+n,r.y+r.height/2-3+offset,12-n*2,1,colors.ink,0)!=0 {return 6}
+        n=n+1
     }
     return 0
 }

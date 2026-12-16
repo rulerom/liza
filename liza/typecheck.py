@@ -1,8 +1,8 @@
 """Infer literal contexts without emitting or reordering executable operations."""
 from dataclasses import replace
-from .frontend import CompileError, Struct
+from .frontend import CompileError, Struct, Function
 from .readonly import readonly_root
-from .types import INTEGER_TYPES, SCALAR_TYPES, bounds, signed, convert_integer, is_array, is_view, element_type, array_type, array_length, validate_type, generic_args
+from .types import display_type, is_function, function_type, function_parts, INTEGER_TYPES, SCALAR_TYPES, bounds, signed, convert_integer, is_array, is_view, element_type, array_type, array_length, validate_type, generic_args
 
 
 class TypeVariable:
@@ -23,6 +23,7 @@ def infer_expression(expr, names, value_types, signatures, expected=None, struct
     constructors = []
     generic_calls = []
     memory_calls = []
+    invocations = []
     mono = getattr(signatures, "monomorphizer", None)
     variables, integers, signed_operands, literals = {}, [], [], []
     scalars, arrays, projections, derived, empty_elements = [], [], [], [], []
@@ -30,7 +31,7 @@ def infer_expression(expr, names, value_types, signatures, expected=None, struct
     def bind(var, type_name, token):
         root = var.root()
         if root.type and root.type != type_name:
-            raise CompileError(token, f'expected {type_name}, got {root.type}')
+            raise CompileError(token, f'expected {display_type(type_name)}, got {display_type(root.type)}')
         root.type = type_name
 
     def unify(left, right, token):
@@ -48,7 +49,14 @@ def infer_expression(expr, names, value_types, signatures, expected=None, struct
         token = node.token
         if node.kind == "call" and node.type_args and not token.text.startswith(("memory.", "vec.")) and (mono is None or token.text not in mono.templates):
             raise CompileError(token, "non-generic declaration does not accept type arguments")
-        if node.kind == 'bytes':
+        if (node.kind == 'call' and not access_module and token.text.split('.')[0] in names
+                and token.text not in signatures and token.text not in structs
+                and (mono is None or token.text not in mono.templates)):
+            node.as_invocation()
+        if node.kind == 'invoke':
+            invocations.append((node, var, [visit(a) for a in node.args]))
+            derived.append(var)
+        elif node.kind == 'bytes':
             bind(var, 'View<u8>', token)
         elif node.kind == 'text':
             bind(var, 'Text', token)
@@ -71,12 +79,30 @@ def infer_expression(expr, names, value_types, signatures, expected=None, struct
                 integers.append((visit(arg), arg.token))
         elif node.kind in ('copy', 'move', 'borrow_mut'):
             unify(var, visit(node.args[0]), token)
+            if node.kind == 'move' and node.args[0].kind != 'name':
+                raise CompileError(token, 'move requires a local binding')
         elif node.kind == 'bool':
             bind(var, 'bool', token)
         elif node.kind == 'name':
-            if token.text not in names:
-                raise CompileError(token, f'unknown value {token.text!r}')
-            bind(var, value_types[names[token.text]], token)
+            if token.text in names:
+                bind(var, value_types[names[token.text]], token)
+            else:
+                symbol = token.text
+                if access_module and '.' not in symbol:
+                    symbol = access_module+'.'+symbol
+                if symbol not in getattr(signatures, 'reference_targets', ()):
+                    if mono and symbol in mono.templates:
+                        raise CompileError(token, 'generic declaration requires specialization')
+                    if access_module:
+                        raise CompileError(token, f'unknown or unimported declaration {token.text!r}')
+                    raise CompileError(token, f'unknown value {token.text!r}')
+                fn = signatures[symbol]
+                params = [('mutable' if i in fn.mutable_params else
+                           'readonly' if i in fn.readonly_params else 'value', t)
+                          for i, (_, t) in enumerate(fn.params)]
+                node.kind = 'function_ref'
+                node.token = replace(token, text=symbol)
+                bind(var, function_type(params, fn.result_type, fn.effect_contract), token)
         elif node.kind == 'variant':
             if '.' in token.text:
                 type_name, case = token.text.rsplit('.',1)
@@ -157,6 +183,28 @@ def infer_expression(expr, names, value_types, signatures, expected=None, struct
         changed = True
         while changed:
             before = tuple(v.root().type for v in list(variables.values()) + [e for _, e, _, _ in arrays])
+            for node, result, arguments in list(invocations):
+                target = arguments[0].root().type
+                if target is None:
+                    continue
+                if not is_function(target):
+                    raise CompileError(node.token, 'expected a function reference')
+                params, output, contract = function_parts(target)
+                if len(arguments) != 1 + len(params):
+                    raise CompileError(node.token, 'wrong number of callback arguments')
+                # Keep the callee as value operand zero for evaluation order and
+                # all existing call-site ownership and exclusivity checks.
+                formals = [('value', target)] + params
+                for arg, (_, t) in zip(arguments, formals):
+                    bind(arg, t, node.token)
+                bind(result, output, node.token)
+                node.kind = 'call'
+                node.token = replace(node.token, text=target)
+                signatures[target] = Function(node.token, [(node.token, t) for _, t in formals],
+                    [], output, contract,
+                    readonly_params=[i for i,(mode,_) in enumerate(formals) if mode == 'readonly'],
+                    mutable_params=[i for i,(mode,_) in enumerate(formals) if mode == 'mutable'])
+                invocations.remove((node, result, arguments))
             for node, result, arguments in list(memory_calls):
                 from .memory import signature as memory_signature
                 from .vectors import signature as vec_signature

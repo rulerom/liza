@@ -61,8 +61,9 @@ def validate_element_layout(t, structs):
     Supported native targets use 64-bit pointers. Scalars/aggregates have at
     most 8-byte alignment; this does not choose a runtime allocation strategy.
     """
-    from .types import INTEGER_TYPES, width, is_array, element_type, array_length
+    from .types import is_function, INTEGER_TYPES, width, is_array, element_type, array_length
     def layout(name):
+        if is_function(name): return 8,8
         if name in INTEGER_TYPES: size=width(name)//8;return size,size
         if name=='bool':return 1,1
         if name=='Text':return 16,8

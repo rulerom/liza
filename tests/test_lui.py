@@ -23,6 +23,7 @@ class LuiTests(unittest.TestCase):
         query = (control[0][:2], 'Result<bool,lui.Error>', [0])
         setter = (control[0][:2] + ['bool'], 'lui.Status', [0])
         expected = {
+            'lui.combo_box': (['lui.Window', 'lui.ControlId', 'u32', 'lui.Rect'], 'lui.Status', [0]),
             'lui.list': (['lui.Window', 'lui.ControlId', 'u32', 'lui.Rect'], 'lui.Status', [0]),
             'lui.list_in': (['lui.Window', 'lui.ControlId', 'u32', 'lui.Group', 'lui.Size'], 'lui.Status', [0]),
             'lui.list_row': (['lui.Window', 'lui.ControlId', 'u32', 'View<u8>'], 'lui.Status', [0]),
@@ -56,6 +57,42 @@ class LuiTests(unittest.TestCase):
         compile_app(HERE/'form.liza')
         compile_app(HERE/'settings.liza')
         compile_app(HERE/'list_demo.liza')
+        compile_app(HERE/'combo_demo.liza')
+
+    def test_callback_boundary(self):
+        module, ir = compile_app(HERE/'callback_form.liza')
+        dispatch = next(i['symbol'] for i in module.specializations
+                        if i['declaration'] == 'handlers.dispatch')
+        fn = next(f for f in module if f.name == dispatch)
+        self.assertEqual([p['mode'] for p in fn.params], ['borrow', 'readonly', 'mutable'])
+        self.assertEqual(fn.effect_contract, 'io,alloc')
+        self.assertEqual([f.effect_contract for f in module
+                          if f.name in ('callback_form.edited', 'callback_form.show')], ['pure', 'pure'])
+        body = ir.split('@liza_'+dispatch+'(')[-1].split('\n}', 1)[0]
+        self.assertNotRegex(body, 'lui.Value|read_text|malloc|calloc|liza_rt_')
+        self.assertIn('@liza_lui.next_action', body)
+        self.assertIn('declare i32 @lui_wait_change(ptr)', ir)
+
+    def test_callback_ownership(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root/'events').mkdir()
+            for name in ('lui.liza', 'handlers.liza'):
+                (root/name).write_bytes((HERE/name).read_bytes())
+            (root/'events/callbacks.liza').write_bytes(
+                (HERE.parents[1]/'examples/events/callbacks.liza').read_bytes())
+            source = root/'demo.liza'
+            original = (HERE/'callback_form.liza').read_text()
+            for before, after, error in [
+                ('match handlers.dispatch', 'gone=lui.destroy(move w);match handlers.dispatch', 'move|available'),
+                ('dispatch(w,h,borrow mut state)', 'dispatch(w,h,state)', 'borrow mut'),
+                ('kind:lui.Kind)->u32 {', 'kind:lui.Kind)->u32:io {', 'expected|conflicting'),
+                ('kind:lui.Kind)->u32 {', 'kind:lui.Kind,w:lui.Window)->u32 {', 'expected|closed|transferred'),
+            ]:
+                with self.subTest(after=after):
+                    source.write_text(original.replace(before, after, 1))
+                    with self.assertRaisesRegex(CompileError, error):
+                        compile_app(source)
 
     def test_catalogs(self):
         with tempfile.TemporaryDirectory() as tmp:
