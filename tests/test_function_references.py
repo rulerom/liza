@@ -68,6 +68,34 @@ fn main()->u32:io,alloc {return run(effect,4)}'''
 fn id<T:copyable>(x:T)->T {return x}
 fn main()->u32 {''' + body + ';return 0}')
 
+    def test_module_call_precedence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'math.liza').write_text('pub struct Box {pub f:fn(u32)->u32}\npub '+SQUARE)
+            entry = root / 'main.liza'
+            entry.write_text("""import math
+fn direct(x:u32)->u32 {return x}
+fn main()->u32 {
+    direct=math.square
+    box=math.Box(direct)
+    limits=JsonLimits(128,8,32)
+    return direct(1)+box.f(2)+math.square(3)
+}""")
+            main = next(f for f in lower(load_program(entry)) if f.name == 'main')
+            ops = [op for block in main.blocks for op in block.operations]
+            self.assertEqual([o.callee for o in ops if o.op == 'call'], ['main.direct', 'math.square'])
+            self.assertEqual([o.type for o in ops if o.op == 'struct.construct'], ['math.Box', 'JsonLimits'])
+            self.assertEqual(sum(o.op == 'call.indirect' for o in ops), 1)
+
+    def test_unresolved_call_requires_a_visible_binding(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            entry = Path(tmp) / 'main.liza'
+            for body in ['return missing.call(1)', 'f=f(1);return 0',
+                         'if true {f=square};return f(1)']:
+                with self.subTest(body=body), self.assertRaisesRegex(CompileError, 'unknown or unimported'):
+                    entry.write_text(SQUARE + 'fn main()->u32 {' + body + '}')
+                    load_program(entry)
+
     def test_import_visibility(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -117,7 +145,7 @@ class Native(unittest.TestCase):
                     self.assertRegex(asm, r'\b(?:(?:call|jmp)q?\s+\*|(?:blr|br)\s+x\d+)')
 
     def test_opaque_target(self):
-        self.run_native(lower(load_program(EXAMPLE)), 25, inspect=True)
+        self.run_native(lower(load_program(EXAMPLE)), 0, inspect=True)
 
     def test_explicit_context_and_borrows(self):
         self.run_native(compile_source(STATE + '''fn main()->u32 {

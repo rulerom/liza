@@ -50,7 +50,8 @@ def infer_expression(expr, names, value_types, signatures, expected=None, struct
         if node.kind == "call" and node.type_args and not token.text.startswith(("memory.", "vec.")) and (mono is None or token.text not in mono.templates):
             raise CompileError(token, "non-generic declaration does not accept type arguments")
         if (node.kind == 'call' and not access_module and token.text.split('.')[0] in names
-                and token.text not in signatures and token.text not in structs):
+                and token.text not in signatures and token.text not in structs
+                and (mono is None or token.text not in mono.templates)):
             node.as_invocation()
         if node.kind == 'invoke':
             invocations.append((node, var, [visit(a) for a in node.args]))

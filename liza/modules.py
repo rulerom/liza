@@ -97,7 +97,7 @@ def load_program(source, project_root=None, *, native_namespaces=(), native_reso
     for module,(program,declared,imports) in loaded.items():
         heads = {n.split('.')[0] for n in imports}
         parameters = {}
-        def resolve(name, token):
+        def resolve(name, token, *, allow_local=False):
             # A qualified name is visible only through an explicit import.
             if name in declared:
                 return symbols[module+'.'+name],declared[name]
@@ -112,6 +112,8 @@ def load_program(source, project_root=None, *, native_namespaces=(), native_reso
                             raise CompileError(token,f'{name} is private')
                         return symbols[imported+'.'+local],decl
             if name in BUILTINS: return name,None
+            if allow_local and name.split('.')[0] not in heads:
+                return None, None
             raise CompileError(token,f'unknown or unimported declaration {name!r}')
 
         def type_name(t, token, exported=False, allow_capacity=False):
@@ -164,7 +166,7 @@ def load_program(source, project_root=None, *, native_namespaces=(), native_reso
                 if parent is not None:return parent+'.'+node.token.text
             return None
 
-        def expression(node):
+        def expression(node, visible):
             if node.kind=='field':
                 path=chain(node)
                 # Imported enum constants have no call parentheses.
@@ -175,7 +177,7 @@ def load_program(source, project_root=None, *, native_namespaces=(), native_reso
                             return Expr(replace(node.token, text=canonical), 'name', [])
                     qualified=variant(path,node.token)
                     return Expr(replace(node.token,text=qualified),'variant',[])
-            node.args=[expression(a) for a in node.args]
+            node.args=[expression(a, visible) for a in node.args]
             if node.kind=='call':
                 name=node.token.text
                 owner_module = (native_owners or {}).get(name.split('.')[0])
@@ -185,11 +187,6 @@ def load_program(source, project_root=None, *, native_namespaces=(), native_reso
                     node.type_args=[type_name(t,node.token,allow_capacity=True) for t in node.type_args]
                     return node
                 owner = name.rsplit('.',1)[0] if '.' in name else ''
-                if name.split('.')[0] not in heads and name.split('.')[0] not in declared:
-                    # Defer local lookup without granting access to unimported symbols.
-                    if node.type_args:
-                        raise CompileError(node.token, 'unknown or unimported declaration '+name)
-                    return node.as_invocation()
                 enum_decl = declared.get(owner)
                 for imported in sorted(imports,key=len,reverse=True):
                     if owner.startswith(imported+'.'):
@@ -198,7 +195,11 @@ def load_program(source, project_root=None, *, native_namespaces=(), native_reso
                 if isinstance(enum_decl,Enum):
                     canonical=variant(name,node.token);node.kind='variant'
                 else:
-                    canonical,decl=resolve(name,node.token)
+                    local = not node.type_args and name.split('.')[0] in visible
+                    canonical,decl=resolve(name,node.token,allow_local=local)
+                    if canonical is None:
+                        # Only unresolved names can denote a local function value.
+                        return node.as_invocation()
                 node.type_args=[type_name(t,node.token,allow_capacity=True) for t in node.type_args]
                 node.token=replace(node.token,text=canonical)
             elif node.kind=='variant':
@@ -209,30 +210,33 @@ def load_program(source, project_root=None, *, native_namespaces=(), native_reso
             if token.text in heads or token.text in reserved or token.text in parameters:
                 raise CompileError(token,'binding conflicts with module namespace')
 
-        def statements(body):
+        def statements(body, inherited):
+            visible = set(inherited)
             for stmt in body:
                 if isinstance(stmt,Destructure):
                     for name in stmt.names: binding(name)
-                    stmt.expr=expression(stmt.expr)
+                    stmt.expr=expression(stmt.expr, visible)
+                    visible.update(name.text for name in stmt.names)
                 elif isinstance(stmt,Scope):
-                    statements(stmt.body)
+                    statements(stmt.body, visible)
                 elif isinstance(stmt,Conditional):
-                    stmt.condition=expression(stmt.condition)
-                    statements(stmt.then_body);statements(stmt.else_body)
+                    stmt.condition=expression(stmt.condition, visible)
+                    statements(stmt.then_body, visible);statements(stmt.else_body, visible)
                 elif isinstance(stmt,While):
-                    stmt.condition=expression(stmt.condition);statements(stmt.body)
+                    stmt.condition=expression(stmt.condition, visible);statements(stmt.body, visible)
                 elif isinstance(stmt,Match):
-                    stmt.expr=expression(stmt.expr)
+                    stmt.expr=expression(stmt.expr, visible)
                     for arm in stmt.arms:
                         arm.case=variant(arm.case,stmt.expr.token)
                         if arm.binding:binding(arm.binding)
-                        statements(arm.body)
+                        statements(arm.body, visible | {arm.binding.text} if arm.binding else visible)
                 elif isinstance(stmt,Update):
-                    stmt.target=expression(stmt.target);stmt.expr=expression(stmt.expr)
+                    stmt.target=expression(stmt.target, visible);stmt.expr=expression(stmt.expr, visible)
                 elif isinstance(stmt,Statement):
                     if not stmt.is_return:binding(stmt.token)
                     if stmt.annotation:stmt.annotation=type_name(stmt.annotation,stmt.token)
-                    stmt.expr=expression(stmt.expr)
+                    stmt.expr=expression(stmt.expr, visible)
+                    if not stmt.is_return: visible.add(stmt.token.text)
                 elif not isinstance(stmt,LoopControl):raise AssertionError(type(stmt))
 
         for decl in program.structs:
@@ -250,7 +254,7 @@ def load_program(source, project_root=None, *, native_namespaces=(), native_reso
             for token,_ in fn.params: binding(token)
             fn.params=[(token,type_name(t,token,fn.public)) for token,t in fn.params]
             fn.result_type=type_name(fn.result_type,fn.name,fn.public)
-            statements(fn.body)
+            statements(fn.body, {token.text for token,_ in fn.params})
         for local,decl in declared.items():
             canonical=symbols[module+'.'+local]
             combined.declarations.append({'id':module+'.'+local,'symbol':canonical,'module':module,

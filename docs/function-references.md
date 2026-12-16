@@ -30,7 +30,7 @@ fn main()->u32 {
 В [полном примере](https://github.com/rulerom/liza/blob/main/examples/function_references.liza)
 функция `choose` возвращает `Some(square)` или `None`. В ветке `Some(f)`
 программа сохраняет ссылку в структуре, вызывает `handler.apply(3)` и
-передаёт ту же ссылку в `apply(f,4)`. Результат равен 25.
+передаёт ту же ссылку в `apply(f,4)`. Если сумма равна 25, программа завершается с кодом 0.
 
 ## Состояние и владение
 

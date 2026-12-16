@@ -19,8 +19,9 @@ fn main()->u32 {
     match choose(true) {
         Some(f)=>{
             handler=Handler(f)
-            return handler.apply(3)+apply(f,4)
+            if handler.apply(3)+apply(f,4)==25 {return 0}
+            return 1
         }
-        None=>{return 0}
+        None=>{return 2}
     }
 }
