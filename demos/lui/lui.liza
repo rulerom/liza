@@ -310,6 +310,8 @@ fn apply_layout(borrow mut m:Model)->u32 {
         i=i+1
     }
     m.hover=0
+    m.rail_hover=0
+    m.thumb=Drag(0,0,0,0)
     m.pressed=0
     m.dragging=false
     return 0
@@ -371,6 +373,7 @@ struct Model {
     width:u32;height:u32;count:u32
     hover:u32;pressed:u32
     focus:u32;cursor:u32;anchor:u32;submit:u32;dragging:bool
+    thumb:Drag;rail_hover:u32
     lists:[ListState;32];cache:[RowText;1024];list_count:u32;pressed_row:u32
     choices:[Choice;32]
     items:[Item;32];captions:[Value;32]
@@ -569,10 +572,36 @@ fn hit(borrow m:Model,x:u32,y:u32)->u32 {
 
 // Move, down, up, cancel. Return 0 for idle, 65536 for redraw or the clicked ID.
 fn pointer(borrow mut m:Model,action:u32,x:u32,y:u32)->u32:io,alloc {
+    // Pointer exit during a drag retains capture until mouse-up or focus loss.
+    if action==4&&m.thumb.slot!=0 {return 0}
     previous=m.hover
+    old_rail=m.rail_hover
+    m.rail_hover=0
     held=m.pressed
     target=hit(m,x,y)
     m.hover=target
+    was_dragging=m.thumb.slot!=0
+    if was_dragging {
+        if action==0 {return drag_thumb(borrow mut m,y)}
+        if action==2 {
+            moved=drag_thumb(borrow mut m,y)
+            index=m.thumb.slot-1
+            if m.items[index].id==target&&on_rail(m.items[index].bounds,m.lists[index],x) {m.rail_hover=target}
+            m.thumb=Drag(0,0,0,0)
+            return 65536
+        }
+        m.thumb=Drag(0,0,0,0)
+    }
+    if (action==0||action==2)&&target!=0 {
+        var k:u32=0
+        while k<m.count {
+            if m.items[k].id==target&&m.items[k].kind==10 {
+                if on_rail(m.items[k].bounds,m.lists[k],x) {m.rail_hover=target}
+                break
+            }
+            k=k+1
+        }
+    }
     if action==0&&m.dragging&&m.focus!=0 {
         index=m.focus-1
         selected=focus_at(borrow mut m,index,x,true)
@@ -585,6 +614,10 @@ fn pointer(borrow mut m:Model,action:u32,x:u32,y:u32)->u32:io,alloc {
         while i<m.count {
             if m.items[i].id==target&&m.items[i].kind==10 {
                 m.focus=i+1
+                if on_rail(m.items[i].bounds,m.lists[i],x) {
+                    m.rail_hover=target
+                    return rail_down(borrow mut m,i,y)
+                }
                 m.pressed=target
                 m.pressed_row=list_hit(m.items[i].bounds,m.lists[i],x,y)
                 return 65536
@@ -617,8 +650,8 @@ fn pointer(borrow mut m:Model,action:u32,x:u32,y:u32)->u32:io,alloc {
             return target
         }
     }
-    if action==3 {m.hover=0;m.pressed=0;m.dragging=false}
-    if previous!=m.hover||held!=m.pressed {return 65536}
+    if action==3||action==4 {m.hover=0;m.pressed=0;m.dragging=false}
+    if was_dragging||old_rail!=m.rail_hover||previous!=m.hover||held!=m.pressed {return 65536}
     return 0
 }
 
@@ -726,6 +759,7 @@ fn focus_at(borrow mut m:Model,index:u32,x:u32,extend:bool)->u32:io,alloc {
 // Actions 0 insert, 1/2 erase, 3..6 navigate, 7 select all, 8/9 copy/cut,
 // 10 cycle focus, 11 submit, 12/13 up/down, 14 typed space. No partial edits on invalid input or overflow.
 fn key(borrow mut m:Model,action:u32,shift:u32,insert:View<u8>)->u32:io,alloc {
+    if m.thumb.slot!=0 {return 0}
     m.dragging=false
     if action==10 {
         var i=m.focus
@@ -920,6 +954,8 @@ fn list_op(borrow mut m:Model,id:u32,op:u32,value:u32,text:View<u8>)->u32 {
     if op==0 {return 100+s.picked}
     if op==2 {
         if value>1000000 {return 1}
+        if m.thumb.slot==i+1 {m.thumb=Drag(0,0,0,0)}
+        m.rail_hover=0
         m.lists[i]=ListState(value,0,0,s.base,true)
         var j:u32=0
         while j<256 {
@@ -931,6 +967,7 @@ fn list_op(borrow mut m:Model,id:u32,op:u32,value:u32,text:View<u8>)->u32 {
     }
     if value>=s.count {return 1}
     if op==3 {
+        if m.thumb.slot==i+1 {m.thumb=Drag(0,0,0,0)}
         m.lists[i]=reveal(ListState(s.count,s.top,value+1,s.base,s.dirty),page)
         return 0
     }
@@ -941,8 +978,71 @@ fn list_op(borrow mut m:Model,id:u32,op:u32,value:u32,text:View<u8>)->u32 {
     m.cache[s.base+value%256]=RowText(value+1,text.len,bytes)
     return 0
 }
+// The same geometry drives drawing, page clicks and dragging. The rail
+// reserves 18 points, including a wider hit target than the visible thumb.
+struct Scrollbar {start:u32;length:u32;travel:u32;last:u32}
+struct Drag {slot:u32;grab:u32;start_y:u32;original:u32}
+
+fn scale(value:u32,extent:u32,limit:u32)->u32 {
+    return u32((u64(value)*u64(extent)+u64(limit/2))/u64(limit))
+}
+// Only called for overflowing lists. Minimum track length is 28.
+fn scrollbar(r:Rect,s:ListState)->Scrollbar {
+    page=page_size(r)
+    track=r.height-8
+    var length=track*page/s.count
+    if length<24 {length=24}
+    travel=track-length
+    last=s.count-page
+    return Scrollbar(r.y+4+scale(s.top,travel,last),length,travel,last)
+}
+fn on_rail(r:Rect,s:ListState,x:u32)->bool {
+    return s.count>page_size(r)&&x>=r.x+r.width-18
+}
+fn move_top(borrow mut m:Model,i:u32,top:u32)->u32 {
+    s=m.lists[i]
+    if top==s.top {return 0}
+    m.lists[i]=ListState(s.count,top,s.picked,s.base,true)
+    m.pressed=0
+    return 65536
+}
+fn scroll_by(borrow mut m:Model,i:u32,up:bool,steps:u32)->u32 {
+    s=m.lists[i]
+    last=last_top(s.count,page_size(m.items[i].bounds))
+    var top=s.top
+    if up {
+        if steps>top {top=0} else {top=top-steps}
+    } else {
+        if steps>last-top {top=last} else {top=top+steps}
+    }
+    return move_top(borrow mut m,i,top)
+}
+fn rail_down(borrow mut m:Model,i:u32,y:u32)->u32 {
+    r=m.items[i].bounds
+    s=m.lists[i]
+    bar=scrollbar(r,s)
+    if y>=bar.start&&y<bar.start+bar.length {
+        m.thumb=Drag(i+1,y-bar.start,y,s.top)
+    } else {
+        moved=scroll_by(borrow mut m,i,y<bar.start,page_size(r))
+    }
+    return 65536
+}
+fn drag_thumb(borrow mut m:Model,y:u32)->u32 {
+    d=m.thumb
+    i=d.slot-1
+    r=m.items[i].bounds
+    bar=scrollbar(r,m.lists[i])
+    // Many rows may map to the same pixel. A click must keep the exact row.
+    if y==d.start_y {return move_top(borrow mut m,i,d.original)}
+    origin=r.y+4+d.grab
+    if y<=origin {return move_top(borrow mut m,i,0)}
+    if y>=origin+bar.travel {return move_top(borrow mut m,i,bar.last)}
+    return move_top(borrow mut m,i,scale(y-origin,bar.last,bar.travel))
+}
+
 fn list_hit(r:Rect,s:ListState,x:u32,y:u32)->u32 {
-    if x<r.x+2||x>=r.x+r.width-2||y<r.y+2 {return 0}
+    if on_rail(r,s,x)||x<r.x+2||x>=r.x+r.width-2||y<r.y+2 {return 0}
     row=(y-r.y-2)/32
     if row>=page_size(r)||s.top+row>=s.count {return 0}
     return s.top+row+1
@@ -968,22 +1068,12 @@ fn list_key(borrow mut m:Model,i:u32,action:u32)->u32 {
     return choose_row(borrow mut m,i,n)
 }
 fn wheel(borrow mut m:Model,x:u32,y:u32,up:u32,steps:u32)->u32 {
+    if m.thumb.slot!=0 {return 0}
     id=hit(m,x,y)
     var i:u32=0
     while i<m.count {
         if m.items[i].id==id&&m.items[i].kind==10 {
-            s=m.lists[i]
-            last=last_top(s.count,page_size(m.items[i].bounds))
-            var top=s.top
-            if up!=0 {
-                if steps>top {top=0} else {top=top-steps}
-            } else {
-                if steps>last-top {top=last} else {top=top+steps}
-            }
-            if top==s.top {return 0}
-            m.lists[i]=ListState(s.count,top,s.picked,s.base,true)
-            m.pressed=0
-            return 65536
+            return scroll_by(borrow mut m,i,up!=0,steps)
         }
         i=i+1
     }
@@ -997,28 +1087,29 @@ fn draw_list(g:Graphic,borrow m:Model,i:u32,colors:Palette)->u32:io,alloc {
     if luihost.fill(g,r.x,r.y,r.width,r.height,edge,7)!=0 {return 6}
     if luihost.fill(g,r.x+1,r.y+1,r.width-2,r.height-2,colors.field,6)!=0 {return 6}
     page=page_size(r)
+    var content=r.width-4
+    if s.count>page {content=r.width-20}
     var n:u32=0
     while n<page&&s.top+n<s.count {
         index=s.top+n
         y=r.y+2+n*32
         if s.picked==index+1 {
-            if luihost.fill(g,r.x+2,y,r.width-12,32,colors.selection,4)!=0 {return 6}
+            if luihost.fill(g,r.x+2,y,content,32,colors.selection,4)!=0 {return 6}
         }
         row=m.cache[s.base+index%256]
         if row.tag==index+1 {
             bytes=row.bytes
-            if luihost.text(g,r.x+12,y,r.width-26,32,colors.ink,16,0,0,view bytes[0..row.length])!=0 {return 6}
+            if luihost.text(g,r.x+12,y,content-20,32,colors.ink,16,0,0,view bytes[0..row.length])!=0 {return 6}
         }
         n=n+1
     }
     if s.count>page {
-        track=r.height-8
-        var thumb=track*page/s.count
-        if thumb<12 {thumb=12}
-        // Scale in two steps to keep all products in u32.
-        ratio=s.top*4096/(s.count-page)
-        offset=ratio*(track-thumb)/4096
-        if luihost.fill(g,r.x+r.width-7,r.y+4+offset,4,thumb,edge,2)!=0 {return 6}
+        bar=scrollbar(r,s)
+        var color=colors.edge
+        if m.rail_hover==m.items[i].id {color=colors.focus}
+        if m.thumb.slot==i+1 {color=colors.hover}
+        if luihost.fill(g,r.x+r.width-17,r.y+4,14,r.height-8,colors.background,7)!=0 {return 6}
+        if luihost.fill(g,r.x+r.width-15,bar.start,10,bar.length,color,5)!=0 {return 6}
     }
     return 0
 }

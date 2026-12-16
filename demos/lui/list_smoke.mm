@@ -58,6 +58,56 @@ extern "C" uint32_t lui_list_wait(Window *w, void *rows) noexcept {
         auto op=[&](unsigned action,unsigned index) {
             return host_list_op(w,2,action,index,"",0);
         };
+        auto mouse=[&](NSEventType type,int x,int y) {
+            NSPoint point=[view convertPoint:NSMakePoint(x,y) toView:nil];
+            NSEvent *event=[NSEvent mouseEventWithType:type location:point modifierFlags:0
+                timestamp:NSProcessInfo.processInfo.systemUptime windowNumber:view.window.windowNumber
+                context:nil eventNumber:0 clickCount:1 pressure:1];
+            if (type==NSEventTypeLeftMouseDown) [view mouseDown:event];
+            if (type==NSEventTypeLeftMouseDragged) [view mouseDragged:event];
+            if (type==NSEventTypeLeftMouseUp) [view mouseUp:event];
+            assert(!s.pending);
+        };
+        // At the initial size the track spans y=102..418. Grab 12 points
+        // inside the 24-point thumb. Verify the row requests at each stop.
+        static unsigned drag=0;
+        if (step==1 && drag<5) {
+            draw(10);
+            switch (drag++) {
+            case 0:
+                assert(first=="Row 1");
+                mouse(NSEventTypeLeftMouseDown,406,210);
+                mouse(NSEventTypeLeftMouseUp,406,210);
+                break;
+            case 1:
+                assert(first=="Row 11");
+                mouse(NSEventTypeLeftMouseDown,406,114);
+                mouse(NSEventTypeLeftMouseUp,406,114);
+                assert(!op(1,10)); // click at the rounded position did not jump
+                mouse(NSEventTypeLeftMouseDown,406,114);
+                mouse(NSEventTypeLeftMouseDragged,390,260);
+                break;
+            case 2:
+                assert(first=="Row 499996");
+                s.pointer(4,0,0);
+                mouse(NSEventTypeLeftMouseDragged,300,490);
+                mouse(NSEventTypeLeftMouseUp,300,490);
+                break;
+            case 3:
+                assert(last=="Row 1000000");
+                mouse(NSEventTypeLeftMouseDown,406,200);
+                mouse(NSEventTypeLeftMouseUp,406,200);
+                break;
+            case 4:
+                assert(last=="Row 999990");
+                mouse(NSEventTypeLeftMouseDown,406,406);
+                mouse(NSEventTypeLeftMouseDragged,406,40);
+                mouse(NSEventTypeLeftMouseUp,406,40);
+                break;
+            }
+            assert(op(0,0)==100);
+            return host_list_wait(w,rows);
+        }
         uint32_t expected=65536;
         switch (step++) {
         case 0:
@@ -81,6 +131,11 @@ extern "C" uint32_t lui_list_wait(Window *w, void *rows) noexcept {
             break;
         case 3:
             assert(op(0,0)==102 && !supplied);
+            mouse(NSEventTypeLeftMouseDown,406,114);
+            s.pointer(3,0,0);
+            mouse(NSEventTypeLeftMouseDragged,406,405);
+            mouse(NSEventTypeLeftMouseUp,406,405);
+            assert(!op(1,1) && op(0,0)==102);
             s.key(6);
             expected=65538;
             break;
@@ -117,8 +172,13 @@ extern "C" uint32_t lui_list_wait(Window *w, void *rows) noexcept {
             draw(2);
             assert(first=="Row 1" && last=="Row 2");
             assert(!op(3,1) && op(0,0)==102 && !s.pending);
+            // Without overflow the right edge belongs to the row again.
+            s.pointer(1,486,112);
+            s.pointer(2,486,112);
+            assert(s.pending==65538 && op(0,0)==101);
+            s.pending=0;
             [view.window performClose:nil];
-            std::puts("LUI: million rows, wheel, selection, activation, resize, reset");
+            std::puts("LUI: million rows, scrollbar, wheel, selection, activation, resize, reset");
             expected=0;
             break;
         default: assert(false);

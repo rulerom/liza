@@ -203,11 +203,11 @@ extern "C" Window *lui_open(const char *title, uint32_t len, uint32_t width, uin
                 using Mouse = wui::mouse_event_type;
                 const auto &m = event.mouse_event_;
                 switch (m.type) {
-                    case Mouse::move: case Mouse::enter: surface->pointer(0,m.x<0 ? 0 : m.x,m.y); break;
+                    case Mouse::move: case Mouse::enter: surface->pointer(0,m.x<0 ? 0 : m.x,m.y<0 ? 0 : m.y); break;
                     case Mouse::left_down: case Mouse::left_double: surface->pointer(1,m.x,m.y); break;
-                    case Mouse::left_up: surface->pointer(2,m.x,m.y); break;
+                    case Mouse::left_up: surface->pointer(2,m.x,m.y<0 ? 0 : m.y); break;
                     case Mouse::wheel: surface->wheel(m.x,m.y,m.wheel_delta); break;
-                    case Mouse::leave: surface->pointer(3,0,0); break;
+                    case Mouse::leave: surface->pointer(4,0,0); break;
                     default: break;
                 }
             }, wui::event_type::mouse);
