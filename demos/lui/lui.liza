@@ -127,6 +127,49 @@ pub fn input_in(w:Window,id:ControlId,text:View<u8>,parent:Group,size:Size)->Sta
     return status(luihost.place(w,3,id.value,parent.value,size.width,size.height,0,0,0,text))
 }
 
+// RadioGroup identifies an exclusive selection, independent of layout groups.
+pub struct RadioGroup {pub value:u32}
+fn flag(value:bool)->u32 {
+    if value {return 1}
+    return 0
+}
+pub fn checkbox(w:Window,id:ControlId,text:View<u8>,checked:bool,r:Rect)->Status:io,alloc {
+    if !valid(text) {return Status.Failed(Error.Invalid)}
+    return status(luihost.choice(w,id.value,0,r.x,r.y,r.width,r.height,0,flag(checked),text))
+}
+pub fn radio_button(w:Window,id:ControlId,text:View<u8>,group:RadioGroup,checked:bool,r:Rect)->Status:io,alloc {
+    if !valid(text)||group.value==0 {return Status.Failed(Error.Invalid)}
+    return status(luihost.choice(w,id.value,0,r.x,r.y,r.width,r.height,group.value,flag(checked),text))
+}
+pub fn checkbox_in(w:Window,id:ControlId,text:View<u8>,checked:bool,parent:Group,size:Size)->Status:io,alloc {
+    if !valid(text)||parent.value==0 {return Status.Failed(Error.Invalid)}
+    return status(luihost.choice(w,id.value,parent.value,0,0,size.width,size.height,0,flag(checked),text))
+}
+pub fn radio_button_in(w:Window,id:ControlId,text:View<u8>,group:RadioGroup,checked:bool,parent:Group,size:Size)->Status:io,alloc {
+    if !valid(text)||parent.value==0||group.value==0 {return Status.Failed(Error.Invalid)}
+    return status(luihost.choice(w,id.value,parent.value,0,0,size.width,size.height,group.value,flag(checked),text))
+}
+fn query(code:u32)->Result<bool,Error> {
+    if code==100 {return Ok(false)}
+    if code==101 {return Ok(true)}
+    match status(code) {
+        Status.Done=>{return Err(Error.Backend)}
+        Status.Failed(e)=>{return Err(e)}
+    }
+}
+pub fn checked(w:Window,id:ControlId)->Result<bool,Error>:io,alloc {
+    return query(luihost.state(w,id.value,0))
+}
+pub fn enabled(w:Window,id:ControlId)->Result<bool,Error>:io,alloc {
+    return query(luihost.state(w,id.value,1))
+}
+pub fn set_checked(w:Window,id:ControlId,value:bool)->Status:io,alloc {
+    return status(luihost.state(w,id.value,2+flag(value)))
+}
+pub fn set_enabled(w:Window,id:ControlId,value:bool)->Status:io,alloc {
+    return status(luihost.state(w,id.value,4+flag(value)))
+}
+
 // Only geometry is staged. A rejected insertion never moves existing controls.
 struct Node {
     kind:u32;id:u32;parent:u32;slot:u32
@@ -185,7 +228,7 @@ fn arrange_group(borrow mut tree:Layout,index:u32)->bool {
             if group.align==2 {offset=across-cross}
             var box=Rect(r.x+pad+offset,r.y+pad+cursor,cross,length)
             if horizontal {box=Rect(r.x+pad+cursor,r.y+pad+offset,length,cross)}
-            if child.kind==3&&(box.width<32||box.height<24) {return false}
+            if (is_choice(child.kind)||child.kind==3)&&(box.width<32||box.height<24) {return false}
             tree.rects[i]=box
             cursor=cursor+length+group.spacing
         }
@@ -199,7 +242,7 @@ fn arrange(borrow mut tree:Layout,width:u32,height:u32)->bool {
     tree.rects[0]=Rect(0,30,width,height-30)
     var i:u32=0
     while i<tree.count {
-        if tree.nodes[i].kind>=6 {
+        if is_group(tree.nodes[i].kind) {
             if !arrange_group(borrow mut tree,i) {return false}
         }
         i=i+1
@@ -211,7 +254,7 @@ fn apply_layout(borrow mut m:Model)->u32 {
     var i:u32=0
     while i<m.tree.count {
         node=m.tree.nodes[i]
-        if node.kind<6 {m.items[node.slot]=Item(node.kind,node.id,m.tree.rects[i])}
+        if !is_group(node.kind) {m.items[node.slot]=Item(node.kind,node.id,m.tree.rects[i])}
         i=i+1
     }
     m.hover=0
@@ -233,14 +276,14 @@ fn resize(borrow mut m:Model,width:u32,height:u32)->u32 {
 
 fn place(borrow mut m:Model,kind:u32,id:u32,parent:u32,width:u32,height:u32,pad:u32,gap:u32,align:u32,text:View<u8>)->u32 {
     if id==0||id>65535||width>8192||height>8192||pad>8192||gap>8192 {return 1}
-    group=kind==6||kind==7
+    group=is_group(kind)
     if parent==0&&(!group||width!=0||height!=0) {return 1}
     var tree=m.tree
     var found=false
     var i:u32=0
     while i<tree.count {
         node=tree.nodes[i]
-        if node.kind>=6 {
+        if is_group(node.kind) {
             if group&&node.id==id {return 2}
             if node.id==parent {found=true}
         }
@@ -276,6 +319,7 @@ struct Model {
     width:u32;height:u32;count:u32
     hover:u32;pressed:u32
     focus:u32;cursor:u32;anchor:u32;submit:u32;dragging:bool
+    choices:[Choice;32]
     items:[Item;32];captions:[Value;32]
 }
 
@@ -313,7 +357,8 @@ fn single_line(text:View<u8>)->bool {
     return true
 }
 
-// 0 replaces text, 1/2/3 add button/label/input, 4 sets the default button.
+// 0 replaces text, 4 sets the default button, 5 updates a translated caption.
+// Controls: 1 button, 2 label, 3 input, 8 checkbox, 9 radio. Groups use 6 and 7.
 fn store(borrow mut m:Model,kind:u32,id:u32,x:u32,y:u32,width:u32,height:u32,text:View<u8>)->u32 {
     if id==0||id>65535||text.len>4096 {return 1}
     var i:u32=0
@@ -332,7 +377,8 @@ fn store(borrow mut m:Model,kind:u32,id:u32,x:u32,y:u32,width:u32,height:u32,tex
         if kind==5&&m.items[i].kind==3 {return 1}
         if m.items[i].kind==3&&!single_line(text) {return 1}
     } else {
-        if kind==3&&(width<32||height<24||!single_line(text)) {return 1}
+        if (is_choice(kind)||kind==3)&&(width<32||height<24) {return 1}
+        if kind==3&&!single_line(text) {return 1}
         if width==0||height==0||x>=m.width||y>=m.height {return 1}
         if width>m.width-x||height>m.height-y {return 1}
         if i<m.count {return 2}
@@ -349,6 +395,107 @@ fn store(borrow mut m:Model,kind:u32,id:u32,x:u32,y:u32,width:u32,height:u32,tex
     return 0
 }
 
+// The zeroed metadata of ordinary controls never participates in a radio group.
+struct Choice {group:u32;checked:bool;disabled:bool}
+fn is_choice(kind:u32)->bool {return kind==8||kind==9}
+fn is_group(kind:u32)->bool {return kind==6||kind==7}
+
+fn select_choice(borrow mut m:Model,index:u32,value:bool)->u32 {
+    target=m.choices[index]
+    if value&&target.group!=0 {
+        var i:u32=0
+        while i<m.count {
+            other=m.choices[i]
+            if other.group==target.group&&other.checked {
+                m.choices[i]=Choice(other.group,false,other.disabled)
+            }
+            i=i+1
+        }
+    }
+    m.choices[index]=Choice(target.group,value,target.disabled)
+    return 0
+}
+
+fn choice(borrow mut m:Model,id:u32,parent:u32,x:u32,y:u32,width:u32,height:u32,group:u32,checked:u32,text:View<u8>)->u32 {
+    if group>65535 {return 1}
+    var kind:u32=8
+    if group!=0 {kind=9}
+    slot=m.count
+    var code:u32=0
+    if parent==0 {
+        code=store(borrow mut m,kind,id,x,y,width,height,text)
+    } else {
+        code=place(borrow mut m,kind,id,parent,width,height,0,0,0,text)
+    }
+    if code!=0 {return code}
+    m.choices[slot]=Choice(group,false,false)
+    return select_choice(borrow mut m,slot,checked!=0)
+}
+
+// 0/1 read checked/enabled, 2/3 clear/set, 4/5 disable/enable.
+fn state(borrow mut m:Model,id:u32,op:u32)->u32 {
+    if id==0||id>65535 {return 1}
+    var i:u32=0
+    while i<m.count {
+        if m.items[i].id==id {
+            if !is_choice(m.items[i].kind) {return 1}
+            c=m.choices[i]
+            if op==0 {return 100+flag(c.checked)}
+            if op==1 {return 100+flag(!c.disabled)}
+            if op==2||op==3 {return select_choice(borrow mut m,i,op==3)}
+            if op==4 {
+                if m.focus==i+1 {m.focus=0}
+                if m.pressed==id {m.pressed=0}
+                if m.hover==id {m.hover=0}
+            }
+            m.choices[i]=Choice(c.group,c.checked,op==4)
+            return 0
+        }
+        i=i+1
+    }
+    return 3
+}
+
+fn activate(borrow mut m:Model,index:u32)->u32 {
+    c=m.choices[index]
+    if c.disabled {return 0}
+    m.focus=index+1
+    changed=select_choice(borrow mut m,index,c.group!=0||!c.checked)
+    return m.items[index].id
+}
+
+// Each radio group has one Tab stop, even before its first selection.
+fn tab_stop(borrow m:Model,index:u32)->bool {
+    kind=m.items[index].kind
+    if kind==3 {return true}
+    c=m.choices[index]
+    if !is_choice(kind)||c.disabled {return false}
+    if c.group==0||c.checked {return true}
+    var i:u32=0
+    while i<m.count {
+        other=m.choices[i]
+        if other.group==c.group&&!other.disabled&&(other.checked||i<index) {return false}
+        i=i+1
+    }
+    return true
+}
+
+fn choice_key(borrow mut m:Model,index:u32,action:u32)->u32 {
+    if action==14 {return activate(borrow mut m,index)}
+    group=m.choices[index].group
+    if group==0 {return 0}
+    backward=action==3||action==12
+    if !backward&&action!=4&&action!=13 {return 0}
+    var i=index
+    var n:u32=1
+    while n<m.count {
+        if backward {i=(i+m.count-1)%m.count} else {i=(i+1)%m.count}
+        if m.choices[i].group==group&&!m.choices[i].disabled {return activate(borrow mut m,i)}
+        n=n+1
+    }
+    return 0
+}
+
 // Last interactive control drawn wins. Labels are transparent to the pointer.
 fn hit(borrow m:Model,x:u32,y:u32)->u32 {
     var i=m.count
@@ -357,6 +504,7 @@ fn hit(borrow m:Model,x:u32,y:u32)->u32 {
         item=m.items[i]
         r=item.bounds
         if item.kind!=2&&x>=r.x&&y>=r.y&&x<r.x+r.width&&y<r.y+r.height {
+            if m.choices[i].disabled {return 0}
             return item.id
         }
     }
@@ -379,6 +527,7 @@ fn pointer(borrow mut m:Model,action:u32,x:u32,y:u32)->u32:io,alloc {
         m.pressed=0
         var i:u32=0
         while i<m.count {
+            if m.items[i].id==target&&is_choice(m.items[i].kind) {m.focus=i+1}
             if m.items[i].id==target&&m.items[i].kind==3 {
                 m.dragging=true
                 focused=focus_at(borrow mut m,i,x,false)
@@ -392,7 +541,14 @@ fn pointer(borrow mut m:Model,action:u32,x:u32,y:u32)->u32:io,alloc {
     if action==2 {
         m.dragging=false
         m.pressed=0
-        if held!=0&&held==target {return target}
+        if held!=0&&held==target {
+            var j:u32=0
+            while j<m.count {
+                if m.items[j].id==target&&is_choice(m.items[j].kind) {return activate(borrow mut m,j)}
+                j=j+1
+            }
+            return target
+        }
     }
     if action==3 {m.hover=0;m.pressed=0;m.dragging=false}
     if previous!=m.hover||held!=m.pressed {return 65536}
@@ -434,10 +590,14 @@ fn paint(borrow m:Model,g:Graphic)->u32:io,alloc {
         }
         caption=m.captions[i]
         bytes=caption.bytes
-        if item.kind==3 {
-            if draw_input(g,colors,r,m.focus==i+1,m.cursor,m.anchor,view bytes[0..caption.length])!=0 {return 6}
+        if is_choice(item.kind) {
+            if draw_choice(g,colors,r,m.choices[i],m.focus==i+1,m.hover==item.id,m.pressed==item.id,view bytes[0..caption.length])!=0 {return 6}
         } else {
-            if luihost.text(g,r.x,r.y,r.width,r.height,ink,size,center,0,view bytes[0..caption.length])!=0 {return 6}
+            if item.kind==3 {
+                if draw_input(g,colors,r,m.focus==i+1,m.cursor,m.anchor,view bytes[0..caption.length])!=0 {return 6}
+            } else {
+                if luihost.text(g,r.x,r.y,r.width,r.height,ink,size,center,0,view bytes[0..caption.length])!=0 {return 6}
+            }
         }
         i=i+1
     }
@@ -493,7 +653,7 @@ fn focus_at(borrow mut m:Model,index:u32,x:u32,extend:bool)->u32:io,alloc {
 }
 
 // Actions 0 insert, 1/2 erase, 3..6 navigate, 7 select all, 8/9 copy/cut,
-// 10 cycle focus, 11 submit. No partial edits on invalid input or overflow.
+// 10 cycle focus, 11 submit, 12/13 up/down, 14 typed space. No partial edits on invalid input or overflow.
 fn key(borrow mut m:Model,action:u32,shift:u32,insert:View<u8>)->u32:io,alloc {
     m.dragging=false
     if action==10 {
@@ -510,7 +670,7 @@ fn key(borrow mut m:Model,action:u32,shift:u32,insert:View<u8>)->u32:io,alloc {
             } else {
                 if i==m.count {i=0}
             }
-            if m.items[i].kind==3 {
+            if tab_stop(m,i) {
                 m.focus=i+1;m.cursor=m.captions[i].length;m.anchor=0
                 return 65536
             }
@@ -520,8 +680,10 @@ fn key(borrow mut m:Model,action:u32,shift:u32,insert:View<u8>)->u32:io,alloc {
         return 0
     }
     if m.focus==0 {return 0}
-    if action==11 {return m.submit}
     index=m.focus-1
+    if is_choice(m.items[index].kind) {return choice_key(borrow mut m,index,action)}
+    if action==11 {return m.submit}
+    if action==12||action==13 {return 0}
     caption=m.captions[index]
     bytes=caption.bytes
     text=view bytes[0..caption.length]
@@ -549,7 +711,7 @@ fn key(borrow mut m:Model,action:u32,shift:u32,insert:View<u8>)->u32:io,alloc {
     }
     if action==1&&start==end {start=previous(text,start)}
     if action==2&&start==end {end=following(text,end)}
-    if action==0 {
+    if action==0||action==14 {
         if insert.len==0||!valid(insert)||!single_line(insert) {return 0}
     } else {
         if action!=1&&action!=2&&action!=9 {return 0}
@@ -589,4 +751,32 @@ fn draw_input(g:Graphic,colors:Palette,r:Rect,focused:bool,cursor:u32,anchor:u32
         if luihost.fill(g,r.x+9+caret-offset,r.y+5,2,r.height-10,edge,0)!=0 {return 6}
     }
     return luihost.text(g,r.x+9,r.y,r.width-18,r.height,colors.ink,18,0,offset,text)
+}
+
+fn draw_choice(g:Graphic,colors:Palette,r:Rect,c:Choice,focused:bool,hover:bool,pressed:bool,text:View<u8>)->u32:io,alloc {
+    x=r.x+3
+    y=r.y+(r.height-18)/2
+    var radius:u32=4
+    if c.group!=0 {radius=9}
+    var border=colors.edge
+    var ink=colors.ink
+    if c.checked {border=colors.button}
+    if hover {border=colors.hover}
+    if pressed&&hover {border=colors.pressed}
+    if c.disabled {border=colors.edge;ink=colors.edge}
+    if focused {
+        if luihost.fill(g,x-3,y-3,24,24,colors.focus,radius+3)!=0 {return 6}
+        if luihost.fill(g,x-2,y-2,22,22,colors.background,radius+2)!=0 {return 6}
+    }
+    if luihost.fill(g,x,y,18,18,border,radius)!=0 {return 6}
+    if !c.checked {
+        if luihost.fill(g,x+2,y+2,14,14,colors.field,radius-2)!=0 {return 6}
+    } else {
+        if c.group!=0 {
+            if luihost.fill(g,x+5,y+5,8,8,0xffffff,4)!=0 {return 6}
+        } else {
+            if luihost.text(g,x,y,18,18,0xffffff,15,1,0,b"\xe2\x9c\x93")!=0 {return 6}
+        }
+    }
+    return luihost.text(g,r.x+31,r.y,r.width-31,r.height,ink,17,0,0,text)
 }

@@ -1,0 +1,13 @@
+{
+  "russian": "Русский",
+  "appearance": "Appearance",
+  "light": "Light",
+  "dark": "Dark",
+  "language": "Language",
+  "greeting": "Greeting",
+  "show": "Show greeting",
+  "name": "Include name",
+  "short": "Hello!",
+  "full": "Hello, Liza!",
+  "reset": "Restore defaults"
+}

@@ -41,3 +41,13 @@ define i32 @lui_model_place(ptr %m, i32 %kind, i32 %id, i32 %parent, i32 %w, i32
   %r = call i32 @liza_lui.place(ptr %m, i32 %kind, i32 %id, i32 %parent, i32 %w, i32 %h, i32 %pad, i32 %gap, i32 %align, {ptr, i32} %text)
   ret i32 %r
 }
+define i32 @lui_model_choice(ptr %m, i32 %id, i32 %parent, i32 %x, i32 %y, i32 %w, i32 %h, i32 %group, i32 %checked, ptr %p, i32 %n) {
+  %base = insertvalue {ptr, i32} zeroinitializer, ptr %p, 0
+  %text = insertvalue {ptr, i32} %base, i32 %n, 1
+  %r = call i32 @liza_lui.choice(ptr %m, i32 %id, i32 %parent, i32 %x, i32 %y, i32 %w, i32 %h, i32 %group, i32 %checked, {ptr, i32} %text)
+  ret i32 %r
+}
+define i32 @lui_model_state(ptr %m, i32 %id, i32 %op) {
+  %r = call i32 @liza_lui.state(ptr %m, i32 %id, i32 %op)
+  ret i32 %r
+}

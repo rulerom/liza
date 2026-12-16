@@ -80,6 +80,34 @@ fn check_layout(w:lui.Window)->u32:io,alloc {
     if !ok {return 5}
     return 0
 }
+fn expect(answer:Result<bool,lui.Error>,value:bool)->bool {
+    match answer {Ok(v)=>{return v==value} Err(e)=>{return false}}
+}
+fn check_choices(w:lui.Window)->u32:io,alloc {
+    a=lui.ControlId(1)
+    b=lui.ControlId(2)
+    c=lui.ControlId(3)
+    g=lui.RadioGroup(1)
+    r=lui.Rect(20,40,120,28)
+    var ok=true
+    if result(lui.radio_button(w,a,b"A",lui.RadioGroup(0),true,r))!=1 {ok=false}
+    if result(lui.checkbox(w,a,b"A",true,lui.Rect(0,30,31,24)))!=1 {ok=false}
+    if result(lui.radio_button(w,a,b"A",g,true,r))!=0 {ok=false}
+    if result(lui.radio_button(w,b,b"B",g,true,lui.Rect(20,70,120,28)))!=0 {ok=false}
+    if result(lui.radio_button(w,a,b"Again",g,true,r))!=2 {ok=false}
+    if !expect(lui.checked(w,a),false)||!expect(lui.checked(w,b),true) {ok=false}
+    if result(lui.set_checked(w,b,false))!=0 {ok=false}
+    if !expect(lui.checked(w,b),false) {ok=false}
+    if result(lui.checkbox(w,c,b"C",true,lui.Rect(20,100,120,28)))!=0 {ok=false}
+    if result(lui.set_enabled(w,c,false))!=0 {ok=false}
+    if !expect(lui.enabled(w,c),false)||!expect(lui.checked(w,c),true) {ok=false}
+    if result(lui.set_checked(w,c,false))!=0 {ok=false}
+    if !expect(lui.checked(w,c),false) {ok=false}
+    if result(lui.set_enabled(w,lui.ControlId(4),false))!=3 {ok=false}
+    if result(lui.destroy(move w))!=0 {return 6}
+    if !ok {return 7}
+    return 0
+}
 fn main()->u32:io,alloc {
     var i:u32=0
     while i<2 {
@@ -88,6 +116,10 @@ fn main()->u32:io,alloc {
             Ok(w)=>{result=check(move w);if result!=0 {return result}}
         }
         i=i+1
+    }
+    match lui.window(b"Choices",300,200) {
+        Err(e)=>{return 1}
+        Ok(w)=>{rc=check_choices(move w);if rc!=0 {return rc}}
     }
     match lui.resizable_window(b"Layout",300,200) {
         Err(e)=>{return 1}
