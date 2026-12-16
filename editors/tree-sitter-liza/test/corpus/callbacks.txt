@@ -1,0 +1,91 @@
+==================
+CB1 nested types, explicit context and effects
+==================
+fn run(f:fn(borrow State,borrow mut State,fn(u32)->u32)->u32:io,alloc,x:u32)->(fn()->u32):io {
+    return factory()
+}
+struct Hooks { apply:Option<fn(u32)->u32> }
+---
+
+(source_file
+  (function_definition
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (function_type
+          (function_type_parameter
+            (type_identifier
+              (identifier)))
+          (function_type_parameter
+            (type_identifier
+              (identifier)))
+          (function_type_parameter
+            (function_type
+              (function_type_parameter
+                (builtin_type))
+              (builtin_type)))
+          (builtin_type)
+          (effect)))
+      (parameter
+        (identifier)
+        (builtin_type)))
+    (parenthesized_type
+      (function_type
+        (builtin_type)))
+    (effect)
+    (block
+      (return_statement
+        (call_expression
+          (identifier)
+          (arguments)))))
+  (struct_definition
+    (type_identifier
+      (identifier))
+    (field_definition
+      (identifier)
+      (generic_type
+        (type_arguments
+          (function_type
+            (function_type_parameter
+              (builtin_type))
+            (builtin_type)))))))
+
+==================
+CB1 postfix invocation
+==================
+fn execute()->u32 {
+    return table[0]()(1)+(get())(2)+handler.apply(3)
+}
+---
+
+(source_file
+  (function_definition
+    (identifier)
+    (parameters)
+    (builtin_type)
+    (block
+      (return_statement
+        (binary_expression
+          (binary_expression
+            (call_expression
+              (call_expression
+                (index_expression
+                  (identifier)
+                  (number))
+                (arguments))
+              (arguments
+                (number)))
+            (call_expression
+              (parenthesized_expression
+                (call_expression
+                  (identifier)
+                  (arguments)))
+              (arguments
+                (number))))
+          (call_expression
+            (field_expression
+              (identifier)
+              (identifier))
+            (arguments
+              (number))))))))
