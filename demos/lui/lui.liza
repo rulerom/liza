@@ -1072,15 +1072,18 @@ fn move_top(borrow mut m:Model,i:u32,top:u32)->u32 {
     m.pressed=0
     return 65536
 }
+fn scroll_index(index:u32,last:u32,up:bool,steps:u32)->u32 {
+    if up {
+        if steps>index {return 0}
+        return index-steps
+    }
+    if steps>last-index {return last}
+    return index+steps
+}
 fn scroll_by(borrow mut m:Model,i:u32,up:bool,steps:u32)->u32 {
     s=m.lists[i]
     last=last_top(s.count,page_size(m.items[i].bounds))
-    var top=s.top
-    if up {
-        if steps>top {top=0} else {top=top-steps}
-    } else {
-        if steps>last-top {top=last} else {top=top+steps}
-    }
+    top=scroll_index(s.top,last,up,steps)
     return move_top(borrow mut m,i,top)
 }
 fn rail_down(borrow mut m:Model,i:u32,y:u32)->u32 {
@@ -1139,7 +1142,13 @@ fn wheel(borrow mut m:Model,x:u32,y:u32,up:u32,steps:u32)->u32 {
     var i:u32=0
     while i<m.count {
         if m.items[i].id==id&&m.items[i].kind==10 {
-            if m.combos[i]&&m.popup==0 {return 0}
+            if m.combos[i]&&m.popup==0 {
+                s=m.lists[i]
+                picked=scroll_index(s.picked-1,s.count-1,up!=0,steps)+1
+                if picked==s.picked {return 0}
+                updated=choose_row(borrow mut m,i,picked)
+                return 262144+id
+            }
             return scroll_by(borrow mut m,i,up!=0,steps)
         }
         i=i+1

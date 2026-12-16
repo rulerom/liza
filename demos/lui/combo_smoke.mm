@@ -24,6 +24,19 @@ extern "C" uint32_t lui_wait_change(Window *w) noexcept {
     s.changes = true;
     switch (++step) {
         case 1:
+            s.wheel(80,100,120); // already first
+            s.wheel(80,170,-120); // outside
+            assert(!s.pending && selected() == 101);
+            s.wheel(80,100,-120); // no focus or click
+            assert(s.pending == 196609 && selected() == 102);
+            break;
+        case 2:
+            assert(updates == 1 && label == "02 / 001");
+            s.wheel(80,100,480);
+            assert(s.pending == 196609 && selected() == 101);
+            break;
+        case 3:
+            assert(updates == 2 && label == "01 / 002");
             assert(lui_list(w,6,0,24,64,200,40,0,1) == 1);
             assert(lui_list(w,6,0,24,64,200,40,257,1) == 1);
             assert(lui_list_op(w,1,2,5,"",0) == 1);
@@ -41,23 +54,26 @@ extern "C" uint32_t lui_wait_change(Window *w) noexcept {
             click(174);
             assert(s.pending == 196609 && selected() == 102);
             break;
-        case 2:
-            assert(updates == 1 && label == "02 / 001");
+        case 4:
+            assert(updates == 3 && label == "02 / 003");
             s.key(14);
             s.key(6);
             assert(selected() == 102 && !s.pending);
             s.key(11);
             assert(selected() == 110 && s.pending == 196609);
             break;
-        case 3:
-            assert(updates == 2 && label == "10 / 002");
+        case 5:
+            assert(updates == 4 && label == "10 / 004");
+            s.wheel(80,100,-120);
+            assert(!s.pending && selected() == 110);
             click(100);
             s.wheel(80,150,480);
+            assert(!s.pending && selected() == 110);
             click(290); // sixth option above the Close button
             assert(selected() == 106 && s.pending == 196609);
             break;
-        case 4:
-            assert(updates == 3 && label == "06 / 003");
+        case 6:
+            assert(updates == 5 && label == "06 / 005");
             assert(!lui_list_op(w,1,3,3,"",0));
             assert(!s.pending && selected() == 104);
             assert(!lui_list(w,6,0,24,280,200,40,4,1));
