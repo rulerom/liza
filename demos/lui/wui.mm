@@ -14,7 +14,7 @@
 
 extern "C" {
 size_t lui_model_size();
-uint32_t lui_model_add_list(void *, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t);
+uint32_t lui_model_add_list(void *, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t);
 uint32_t lui_model_list_op(void *, uint32_t, uint32_t, uint32_t, const char *, uint32_t);
 uint32_t lui_model_request(void *, void *);
 uint32_t lui_model_wheel(void *, uint32_t, uint32_t, uint32_t, uint32_t);
@@ -66,6 +66,10 @@ struct Surface {
 
     void dispatch(uint32_t result) noexcept {
         if (!result) return;
+        // ComboBox can share either the virtual list or the callback loop.
+        // List selection, activation, text edit and combo commit use distinct tags.
+        if (result > 262144 && result <= 327679)
+            result = (has_lists ? 65536 : 196608) + (result - 262144);
         if (result != 65536 && (result <= 196608 || changes)) {
             if (!pending) pending = result;
             else if (count == 32) pending = failure;
@@ -77,7 +81,7 @@ struct Surface {
     }
 
     void wheel(int x, int y, int delta) noexcept {
-        if (closing || !has_lists || x<0 || y<0) return;
+        if (closing || x<0 || y<0) return;
         wheel_delta += delta;
         auto steps = wheel_delta / 120;
         wheel_delta %= 120;
@@ -365,12 +369,12 @@ extern "C" uint32_t lui_locale(Window *w, uint32_t ru) noexcept {
 }
 
 extern "C" uint32_t lui_list(Window *w, uint32_t id, uint32_t parent, uint32_t x, uint32_t y,
-                             uint32_t width, uint32_t height, uint32_t count) noexcept {
+                             uint32_t width, uint32_t height, uint32_t count, uint32_t combo) noexcept {
     if (!lui_ready(w) || w->surface->closing) return closed;
     auto &s = *w->surface;
-    auto code = lui_model_add_list(s.model.get(),id,parent,x,y,width,height,count);
+    auto code = lui_model_add_list(s.model.get(),id,parent,x,y,width,height,count,combo);
     if (!code) {
-        s.has_lists = true;
+        if (!combo) s.has_lists = true;
         s.dispatch(65536);
     }
     return code;
@@ -412,6 +416,9 @@ static uint32_t wait_event(Window *w, void *rows) noexcept {
                     if (![view hasMarkedText]) {
                         if (event.keyCode == 48) {
                             events.key(10, (event.modifierFlags & NSEventModifierFlagShift) != 0);
+                            handled = true;
+                        } else if (event.keyCode == 53) {
+                            events.key(15);
                             handled = true;
                         } else if (event.keyCode == 36 || event.keyCode == 76) {
                             events.key(11);

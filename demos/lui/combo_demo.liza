@@ -1,0 +1,74 @@
+import lui
+import handlers
+
+struct State {changes:u32}
+
+fn changed(borrow mut state:State,id:u32,kind:lui.Kind)->u32 {
+    state.changes=(state.changes+1)%1000
+    return state.changes
+}
+
+fn ok(status:lui.Status)->bool {
+    match status {lui.Status.Done=>{return true} lui.Status.Failed(e)=>{return false}}
+}
+
+fn run(w:lui.Window)->u32:io,alloc {
+    var state=State(0)
+    var h=handlers.create<State,8>(changed)
+    if !handlers.on_change(borrow mut h,lui.ControlId(1),changed) {
+        closed=lui.destroy(move w)
+        return 2
+    }
+    var result:u32=0
+    while true {
+        match handlers.dispatch(w,h,borrow mut state) {
+            lui.Action.Close=>{break}
+            lui.Action.Failed(e)=>{result=3;break}
+            lui.Action.Handled(n)=>{
+                match lui.selected_item(w,lui.ControlId(1)) {
+                    Err(e)=>{result=4}
+                    Ok(selected)=>{
+                        match selected {
+                            lui.Selection.Empty=>{result=5}
+                            lui.Selection.Index(i)=>{
+                                digits:[u8;8]=[48+u8((i+1)/10),48+u8((i+1)%10),32,47,32,48+u8(n/100),48+u8(n/10%10),48+u8(n%10)]
+                                if !ok(lui.set_text(w,lui.ControlId(4),view digits[0..8])) {result=6}
+                            }
+                        }
+                    }
+                }
+                if result!=0 {break}
+            }
+            lui.Action.Click(id)=>{if id.value==2 {break}}
+            lui.Action.Change(id)=>{result=7;break}
+        }
+    }
+    if !ok(lui.destroy(move w)) {return 8}
+    return result
+}
+
+fn main()->u32:io,alloc {
+    match lui.window(b"Liza / ComboBox",420,340) {
+        Err(e)=>{return 1}
+        Ok(w)=>{
+            id=lui.ControlId(1)
+            title=ok(lui.label(w,lui.ControlId(5),b"City",lui.Rect(24,44,372,32)))
+            box=ok(lui.combo_box(w,id,10,lui.Rect(24,84,372,42)))
+            close=ok(lui.button(w,lui.ControlId(2),b"Close",lui.Rect(24,270,372,42)))
+            legend=ok(lui.label(w,lui.ControlId(3),b"Item / changes",lui.Rect(24,170,200,40)))
+            value=ok(lui.label(w,lui.ControlId(4),b"01 / 000",lui.Rect(260,170,136,40)))
+            if !title||!box||!close||!legend||!value {closed=lui.destroy(move w);return 9}
+            if !ok(lui.list_row(w,id,0,b"Tomsk")) {closed=lui.destroy(move w);return 10}
+            if !ok(lui.list_row(w,id,1,b"Novosibirsk")) {closed=lui.destroy(move w);return 10}
+            if !ok(lui.list_row(w,id,2,b"Krasnoyarsk")) {closed=lui.destroy(move w);return 10}
+            if !ok(lui.list_row(w,id,3,b"Irkutsk")) {closed=lui.destroy(move w);return 10}
+            if !ok(lui.list_row(w,id,4,b"Omsk")) {closed=lui.destroy(move w);return 10}
+            if !ok(lui.list_row(w,id,5,b"Moscow")) {closed=lui.destroy(move w);return 10}
+            if !ok(lui.list_row(w,id,6,b"Kazan")) {closed=lui.destroy(move w);return 10}
+            if !ok(lui.list_row(w,id,7,b"Vladivostok")) {closed=lui.destroy(move w);return 10}
+            if !ok(lui.list_row(w,id,8,b"Yakutsk")) {closed=lui.destroy(move w);return 10}
+            if !ok(lui.list_row(w,id,9,b"Sochi")) {closed=lui.destroy(move w);return 10}
+            return run(move w)
+        }
+    }
+}

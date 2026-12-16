@@ -18,7 +18,7 @@ from liza.stdlib import link_flags
 W, U, V = 'lui.Window', 'u32', 'View<u8>'
 G = 'lui.Graphic'
 ABI = {
-    'list': (U, [W] + [U]*7),
+    'list': (U, [W] + [U]*8),
     'list_wait': (U, [W, 'lui.Rows']),
     'list_op': (U, [W, U, U, U, V]),
     'choice': (U, [W] + [U]*8 + [V]),
@@ -41,7 +41,7 @@ ABI = {
     'wait_change': (U, [W]),
     'destroy': (U, [W]),
 }
-BORROW = {'lui.list', 'lui.list_in', 'lui.next_list_event', 'lui.draw_list',
+BORROW = {'lui.combo_box', 'lui.draw_combo', 'lui.list', 'lui.list_in', 'lui.next_list_event', 'lui.draw_list',
           'lui.list_row', 'lui.set_list_count', 'lui.select_item', 'lui.selected_item',
           'lui.checkbox', 'lui.radio_button', 'lui.checkbox_in', 'lui.radio_button_in',
           'lui.checked', 'lui.enabled', 'lui.set_checked', 'lui.set_enabled', 'lui.draw_choice',
@@ -83,7 +83,7 @@ def check_callbacks(module):
     model = ('lui.Model', 'mutable')
     scalar = (U, 'value')
     expected = {
-        'lui.add_list': [model] + [scalar]*7,
+        'lui.add_list': [model] + [scalar]*8,
         'lui.list_op': [model] + [scalar]*3 + [(V, 'value')],
         'lui.request': [model, ('lui.Rows', 'mutable')],
         'lui.wheel': [model] + [scalar]*4,
@@ -177,6 +177,7 @@ def build(wui, library, output, opt, source, smoke=False):
         host = HERE/'wui.mm'
         if smoke:
             host = HERE/{'form': 'input_smoke.mm', 'settings': 'choice_smoke.mm',
+                         'combo_demo': 'combo_smoke.mm',
                          'callback_form': 'callback_smoke.mm', 'list_demo': 'list_smoke.mm'}.get(source.stem, 'smoke.mm')
         subprocess.run(['clang++', '-std=c++17', '-fobjc-arc', '-O'+opt,
                         '-I'+str(wui/'include'), '-I'+str(tmp), '-c', host,

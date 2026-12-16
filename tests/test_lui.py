@@ -23,6 +23,7 @@ class LuiTests(unittest.TestCase):
         query = (control[0][:2], 'Result<bool,lui.Error>', [0])
         setter = (control[0][:2] + ['bool'], 'lui.Status', [0])
         expected = {
+            'lui.combo_box': (['lui.Window', 'lui.ControlId', 'u32', 'lui.Rect'], 'lui.Status', [0]),
             'lui.list': (['lui.Window', 'lui.ControlId', 'u32', 'lui.Rect'], 'lui.Status', [0]),
             'lui.list_in': (['lui.Window', 'lui.ControlId', 'u32', 'lui.Group', 'lui.Size'], 'lui.Status', [0]),
             'lui.list_row': (['lui.Window', 'lui.ControlId', 'u32', 'View<u8>'], 'lui.Status', [0]),
@@ -56,6 +57,7 @@ class LuiTests(unittest.TestCase):
         compile_app(HERE/'form.liza')
         compile_app(HERE/'settings.liza')
         compile_app(HERE/'list_demo.liza')
+        compile_app(HERE/'combo_demo.liza')
 
     def test_callback_boundary(self):
         module, ir = compile_app(HERE/'callback_form.liza')

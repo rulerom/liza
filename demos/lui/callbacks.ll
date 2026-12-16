@@ -51,8 +51,8 @@ define i32 @lui_model_state(ptr %m, i32 %id, i32 %op) {
   %r = call i32 @liza_lui.state(ptr %m, i32 %id, i32 %op)
   ret i32 %r
 }
-define i32 @lui_model_add_list(ptr %m, i32 %id, i32 %parent, i32 %x, i32 %y, i32 %w, i32 %h, i32 %count) {
-  %r = call i32 @liza_lui.add_list(ptr %m, i32 %id, i32 %parent, i32 %x, i32 %y, i32 %w, i32 %h, i32 %count)
+define i32 @lui_model_add_list(ptr %m, i32 %id, i32 %parent, i32 %x, i32 %y, i32 %w, i32 %h, i32 %count, i32 %combo) {
+  %r = call i32 @liza_lui.add_list(ptr %m, i32 %id, i32 %parent, i32 %x, i32 %y, i32 %w, i32 %h, i32 %count, i32 %combo)
   ret i32 %r
 }
 define i32 @lui_model_list_op(ptr %m, i32 %id, i32 %op, i32 %value, ptr %p, i32 %n) {
