@@ -18,6 +18,10 @@ from liza.stdlib import link_flags
 W, U, V = 'lui.Window', 'u32', 'View<u8>'
 G = 'lui.Graphic'
 ABI = {
+    'image': (U, [W, U, V]),
+    'frame': (U, [W, U, U, U, U, V]),
+    'image_size': (U, [G, U]),
+    'blit': (U, [G, U, U, U, U, U]),
     'list': (U, [W] + [U]*8),
     'list_wait': (U, [W, 'lui.Rows']),
     'list_op': (U, [W, U, U, U, V]),
@@ -41,7 +45,8 @@ ABI = {
     'wait_change': (U, [W]),
     'destroy': (U, [W]),
 }
-BORROW = {'lui.menu', 'lui.submenu', 'lui.menu_item', 'lui.draw_menu',
+BORROW = {'lui.picture', 'lui.picture_in', 'lui.set_image', 'lui.set_frame',
+          'lui.menu', 'lui.submenu', 'lui.menu_item', 'lui.draw_menu',
           'lui.combo_box', 'lui.draw_combo', 'lui.list', 'lui.list_in', 'lui.next_list_event', 'lui.draw_list',
           'lui.list_row', 'lui.set_list_count', 'lui.select_item', 'lui.selected_item',
           'lui.checkbox', 'lui.radio_button', 'lui.checkbox_in', 'lui.radio_button_in',
@@ -177,7 +182,8 @@ def build(wui, library, output, opt, source, smoke=False):
         ir.write_text(code)
         host = HERE/'wui.mm'
         if smoke:
-            host = HERE/{'menu_demo': 'menu_smoke.mm',
+            host = HERE/{'image_demo': 'image_smoke.mm',
+                         'menu_demo': 'menu_smoke.mm',
                          'form': 'input_smoke.mm', 'settings': 'choice_smoke.mm',
                          'combo_demo': 'combo_smoke.mm',
                          'callback_form': 'callback_smoke.mm', 'list_demo': 'list_smoke.mm'}.get(source.stem, 'smoke.mm')

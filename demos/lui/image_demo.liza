@@ -1,0 +1,71 @@
+import lui
+
+fn done(s:lui.Status)->bool {
+    match s {lui.Status.Done=>{return true} lui.Status.Failed(e)=>{return false}}
+}
+
+fn run(w:lui.Window)->u32:io,alloc {
+    picture=lui.ControlId(1)
+    var phase:u32=0
+    var result:u32=0
+    while true {
+        match lui.next_event(w) {
+            lui.Event.Close=>{break}
+            lui.Event.Failed(e)=>{result=3;break}
+            lui.Event.Click(id)=>{
+                if id.value==5 {break}
+                if id.value==2 {
+                    if !done(lui.set_image(w,picture,b"docs/assets/images/liza-social-v2.png")) {result=4;break}
+                }
+                if id.value==3 {
+                    if !done(lui.set_image(w,picture,b"docs/assets/images/liza-logo.png")) {result=5;break}
+                }
+                if id.value==4 {
+                    // 160 x 90 BGRA with four padding bytes at the end of each scanline.
+                    var frame:[u8;57960]=[0;57960]
+                    var y:u32=0
+                    while y<90 {
+                        var x:u32=0
+                        while x<160 {
+                            offset=y*644+x*4
+                            dx=(x+phase)%160
+                            d=dx*dx+y*y+8425-160*dx-90*y
+                            var tint:u32=0
+                            if d<2400 {tint=(2400-d)/20}
+                            frame[offset]=u8(96+y+tint/2)
+                            frame[offset+1]=u8(32+dx/2+tint)
+                            frame[offset+2]=u8(32+y*2+tint/4)
+                            frame[offset+3]=255
+                            x=x+1
+                        }
+                        y=y+1
+                    }
+                    if !done(lui.set_frame(w,picture,160,90,644,view frame[0..57960])) {result=6;break}
+                    phase=(phase+16)%160
+                }
+            }
+        }
+    }
+    if !done(lui.destroy(move w)) {return 7}
+    return result
+}
+
+fn main()->u32:io,alloc {
+    match lui.resizable_window(b"Liza / Picture",688,500) {
+        Err(e)=>{return 1}
+        Ok(w)=>{
+            root=lui.Group(1)
+            buttons=lui.Group(2)
+            body=done(lui.column(w,root,lui.Group(0),lui.Size(0,0),lui.Style(24,20,lui.Align.Start)))
+            photo=done(lui.picture_in(w,lui.ControlId(1),root,lui.Size(0,0)))
+            bar=done(lui.row(w,buttons,root,lui.Size(0,42),lui.Style(0,12,lui.Align.Start)))
+            banner=done(lui.button_in(w,lui.ControlId(2),b"Banner",buttons,lui.Size(0,42)))
+            logo=done(lui.button_in(w,lui.ControlId(3),b"Logo",buttons,lui.Size(0,42)))
+            frame=done(lui.button_in(w,lui.ControlId(4),b"Next frame",buttons,lui.Size(0,42)))
+            close=done(lui.button_in(w,lui.ControlId(5),b"Close",buttons,lui.Size(0,42)))
+            if !body||!photo||!bar||!banner||!logo||!frame||!close {closed=lui.destroy(move w);return 2}
+            if !done(lui.set_image(w,lui.ControlId(1),b"docs/assets/images/liza-social-v2.png")) {closed=lui.destroy(move w);return 4}
+            return run(move w)
+        }
+    }
+}

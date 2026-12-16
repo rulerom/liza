@@ -43,6 +43,10 @@ class LuiTests(unittest.TestCase):
             'lui.input': control,
             'lui.read_text': (control[0][:2], 'Result<lui.Value,lui.Error>', [0]),
             'lui.default_button': (control[0][:2], 'lui.Status', [0]),
+            'lui.picture': (control[0][:2]+['lui.Rect'], 'lui.Status', [0]),
+            'lui.picture_in': (control[0][:2]+['lui.Group', 'lui.Size'], 'lui.Status', [0]),
+            'lui.set_image': (control[0][:3], 'lui.Status', [0]),
+            'lui.set_frame': (control[0][:2]+['u32']*3+['View<u8>'], 'lui.Status', [0]),
             'lui.menu': control,
             'lui.submenu': (control[0][:2]+['lui.ControlId', 'View<u8>'], 'lui.Status', [0]),
             'lui.menu_item': (control[0][:2]+['lui.ControlId', 'View<u8>'], 'lui.Status', [0]),
@@ -62,6 +66,7 @@ class LuiTests(unittest.TestCase):
         compile_app(HERE/'list_demo.liza')
         compile_app(HERE/'combo_demo.liza')
         compile_app(HERE/'menu_demo.liza')
+        compile_app(HERE/'image_demo.liza')
 
     def test_callback_boundary(self):
         module, ir = compile_app(HERE/'callback_form.liza')
