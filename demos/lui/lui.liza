@@ -388,7 +388,7 @@ struct Model {
     width:u32;height:u32;count:u32
     hover:u32;pressed:u32
     focus:u32;cursor:u32;anchor:u32;submit:u32;dragging:bool
-    thumb:Drag;rail_hover:u32
+    thumb:Drag;rail_hover:u32;hover_row:u32
     lists:[ListState;32];cache:[RowText;1024];list_count:u32;pressed_row:u32
     combos:[bool;32];popup:u32;header:Rect;saved:u32
     choices:[Choice;32]
@@ -597,6 +597,8 @@ fn pointer(borrow mut m:Model,action:u32,x:u32,y:u32)->u32:io,alloc {
     // Pointer exit during a drag retains capture until mouse-up or focus loss.
     if action==4&&m.thumb.slot!=0 {return 0}
     previous=m.hover
+    old_row=m.hover_row
+    m.hover_row=0
     old_rail=m.rail_hover
     m.rail_hover=0
     held=m.pressed
@@ -619,7 +621,12 @@ fn pointer(borrow mut m:Model,action:u32,x:u32,y:u32)->u32:io,alloc {
         var k:u32=0
         while k<m.count {
             if m.items[k].id==target&&m.items[k].kind==10 {
-                if (!m.combos[k]||m.popup!=0)&&on_rail(m.items[k].bounds,m.lists[k],x) {m.rail_hover=target}
+                if !m.combos[k]||m.popup!=0 {
+                    r=m.items[k].bounds
+                    s=m.lists[k]
+                    if on_rail(r,s,x) {m.rail_hover=target}
+                    m.hover_row=visible_row(r,s,x,y)
+                }
                 break
             }
             k=k+1
@@ -678,19 +685,19 @@ fn pointer(borrow mut m:Model,action:u32,x:u32,y:u32)->u32:io,alloc {
         }
     }
     if action==3||action==4 {m.hover=0;m.pressed=0;m.dragging=false}
-    if was_dragging||old_rail!=m.rail_hover||previous!=m.hover||held!=m.pressed {return 65536}
+    if was_dragging||old_row!=m.hover_row||old_rail!=m.rail_hover||previous!=m.hover||held!=m.pressed {return 65536}
     return 0
 }
 
 struct Palette {
     background:u32;ink:u32;button:u32;hover:u32;pressed:u32
-    edge:u32;focus:u32;field:u32;selection:u32
+    edge:u32;focus:u32;field:u32;selection:u32;preview:u32
 }
 fn palette(dark:bool)->Palette {
     if dark {
-        return Palette(0x171d29,0xf2f5fc,0x325fc2,0x3e6bcf,0x244798,0x72829c,0x89b4ff,0x0d1320,0x335589)
+        return Palette(0x171d29,0xf2f5fc,0x325fc2,0x3e6bcf,0x244798,0x72829c,0x89b4ff,0x0d1320,0x335589,0x243b59)
     }
-    return Palette(0xf5f7fb,0x172b43,0x2455bc,0x346bdb,0x183f94,0x9baec8,0x2455bc,0xffffff,0xc3dcff)
+    return Palette(0xf5f7fb,0x172b43,0x2455bc,0x346bdb,0x183f94,0x9baec8,0x2455bc,0xffffff,0xc3dcff,0xe6f1ff)
 }
 
 fn paint(borrow m:Model,g:Graphic)->u32:io,alloc {
@@ -1116,6 +1123,12 @@ fn list_hit(r:Rect,s:ListState,x:u32,y:u32)->u32 {
     if row>=page_size(r)||s.top+row>=s.count {return 0}
     return s.top+row+1
 }
+// One-based viewport position stays under the cursor as the list scrolls.
+fn visible_row(r:Rect,s:ListState,x:u32,y:u32)->u32 {
+    picked=list_hit(r,s,x,y)
+    if picked==0 {return 0}
+    return picked-s.top
+}
 fn choose_row(borrow mut m:Model,i:u32,picked:u32)->u32 {
     s=m.lists[i]
     item=m.items[i]
@@ -1149,7 +1162,14 @@ fn wheel(borrow mut m:Model,x:u32,y:u32,up:u32,steps:u32)->u32 {
                 updated=choose_row(borrow mut m,i,picked)
                 return 262144+id
             }
-            return scroll_by(borrow mut m,i,up!=0,steps)
+            moved=scroll_by(borrow mut m,i,up!=0,steps)
+            row=visible_row(m.items[i].bounds,m.lists[i],x,y)
+            if m.hover!=id||m.hover_row!=row {
+                m.hover=id
+                m.hover_row=row
+                return 65536
+            }
+            return moved
         }
         i=i+1
     }
@@ -1171,6 +1191,10 @@ fn draw_list(g:Graphic,borrow m:Model,i:u32,colors:Palette)->u32:io,alloc {
         y=r.y+2+n*32
         if s.picked==index+1 {
             if luihost.fill(g,r.x+2,y,content,32,colors.selection,4)!=0 {return 6}
+        } else {
+            if m.hover==m.items[i].id&&m.hover_row==n+1 {
+                if luihost.fill(g,r.x+2,y,content,32,colors.preview,4)!=0 {return 6}
+            }
         }
         row=m.cache[s.base+index%256]
         if row.tag==index+1 {
@@ -1208,6 +1232,7 @@ fn open_combo(borrow mut m:Model,i:u32)->u32 {
     if space>below {y=r.y-h}
     m.header=r
     m.saved=s.picked
+    m.hover_row=0
     m.popup=i+1
     m.items[i]=Item(10,item.id,Rect(r.x,y,r.width,h))
     m.lists[i]=reveal(s,rows)

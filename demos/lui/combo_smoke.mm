@@ -1,14 +1,26 @@
 // Exercise the same Liza model and dispatch loop as the interactive demo.
 #define lui_wait_change host_wait_change
 #define lui_update host_update
+#define lui_fill host_fill
 #include "wui.mm"
 #undef lui_wait_change
 #undef lui_update
+#undef lui_fill
 #include <cassert>
 #include <cstdio>
 
 static unsigned step, updates;
 static std::string label;
+static unsigned preview_y, selection_y;
+
+extern "C" uint32_t lui_fill(wui::graphic *g, uint32_t x, uint32_t y, uint32_t width,
+                             uint32_t height, uint32_t color, uint32_t radius) noexcept {
+    if (height == 32 && radius == 4) {
+        if (color == 0xe6f1ff || color == 0x243b59) preview_y = y;
+        if (color == 0xc3dcff || color == 0x335589) selection_y = y;
+    }
+    return host_fill(g,x,y,width,height,color,radius);
+}
 
 extern "C" uint32_t lui_update(Window *w, uint32_t id, const char *p, uint32_t n) noexcept {
     assert(id == 4);
@@ -21,6 +33,16 @@ extern "C" uint32_t lui_wait_change(Window *w) noexcept {
     auto &s = *w->surface;
     auto click = [&](unsigned y) { s.pointer(1,80,y); s.pointer(2,80,y); };
     auto selected = [&]() { return lui_list_op(w,1,0,0,"",0); };
+    auto check_rows = [&](unsigned preview, unsigned selection) {
+        @autoreleasepool {
+            NSView *view = (__bridge NSView *)w->frame->context().native_view;
+            preview_y = selection_y = 0;
+            auto rep = [view bitmapImageRepForCachingDisplayInRect:view.bounds];
+            [view cacheDisplayInRect:view.bounds toBitmapImageRep:rep];
+            assert(preview_y == preview && selection_y == selection);
+            assert(!s.pending);
+        }
+    };
     s.changes = true;
     switch (++step) {
         case 1:
@@ -42,6 +64,17 @@ extern "C" uint32_t lui_wait_change(Window *w) noexcept {
             assert(lui_list_op(w,1,2,5,"",0) == 1);
             assert(selected() == 101);
             click(100);
+            s.pointer(0,80,170);
+            check_rows(160,128);
+            s.pointer(0,80,210);
+            check_rows(192,128);
+            s.pointer(0,390,210); // scrollbar
+            check_rows(0,128);
+            s.pointer(0,80,140); // selected row keeps its own color
+            check_rows(0,128);
+            s.pointer(0,80,210);
+            s.pointer(4,0,0);
+            check_rows(0,128);
             s.key(13);
             assert(!s.pending && selected() == 101);
             s.key(15);
@@ -67,7 +100,10 @@ extern "C" uint32_t lui_wait_change(Window *w) noexcept {
             s.wheel(80,100,-120);
             assert(!s.pending && selected() == 110);
             click(100);
+            s.pointer(0,80,150);
+            check_rows(128,288);
             s.wheel(80,150,480);
+            check_rows(128,0);
             assert(!s.pending && selected() == 110);
             click(290); // sixth option above the Close button
             assert(selected() == 106 && s.pending == 196609);
