@@ -14,6 +14,9 @@
 
 extern "C" {
 size_t lui_model_size();
+uint32_t lui_model_choice(void *, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t,
+                          uint32_t, uint32_t, uint32_t, const char *, uint32_t);
+uint32_t lui_model_state(void *, uint32_t, uint32_t);
 uint32_t lui_model_resize(void *, uint32_t, uint32_t);
 uint32_t lui_model_place(void *, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t,
                          uint32_t, uint32_t, uint32_t, const char *, uint32_t);
@@ -74,6 +77,8 @@ struct Surface {
                 case wui::vk_del: key(2); break;
                 case wui::vk_left: key(3,shift); break;
                 case wui::vk_right: key(4,shift); break;
+                case wui::vk_up: key(12); break;
+                case wui::vk_down: key(13); break;
                 case wui::vk_home: key(5,shift); break;
                 case wui::vk_end: key(6,shift); break;
             }
@@ -87,7 +92,7 @@ struct Surface {
                         paste([NSPasteboard.generalPasteboard stringForType:NSPasteboardTypeString]);
                         break;
                 }
-            } else key(0,false,e.key,e.key_size);
+            } else key(e.key_size == 1 && k == ' ' ? 14 : 0,false,e.key,e.key_size);
         }
     }
 };
@@ -251,6 +256,24 @@ extern "C" uint32_t lui_place(Window *w, uint32_t kind, uint32_t id, uint32_t pa
             return 0;
         } catch (...) { return backend; }
     }
+}
+
+extern "C" uint32_t lui_choice(Window *w, uint32_t id, uint32_t parent, uint32_t x, uint32_t y,
+                               uint32_t width, uint32_t height, uint32_t group, uint32_t checked,
+                               const char *p, uint32_t n) noexcept {
+    @autoreleasepool {
+        if (!lui_ready(w) || w->surface->closing) return closed;
+        auto code = lui_model_choice(w->surface->model.get(),id,parent,x,y,width,height,group,checked,p,n);
+        if (!code) w->surface->dispatch(65536);
+        return code;
+    }
+}
+
+extern "C" uint32_t lui_state(Window *w, uint32_t id, uint32_t op) noexcept {
+    if (!lui_ready(w) || w->surface->closing) return closed;
+    auto code = lui_model_state(w->surface->model.get(),id,op);
+    if (!code) w->surface->dispatch(65536);
+    return code;
 }
 
 extern "C" uint32_t lui_read(Window *w, uint32_t id, void *out) noexcept {

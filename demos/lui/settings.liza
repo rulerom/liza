@@ -1,0 +1,96 @@
+import lui
+
+fn done(s:lui.Status)->bool {
+    match s {lui.Status.Done=>{return true} lui.Status.Failed(e)=>{return false}}
+}
+
+fn main()->u32:io,alloc {
+    match lui.resizable_window(b"Liza  /  LUI",440,510) {
+        Err(e)=>{return 1}
+        Ok(w)=>{
+            body=lui.Group(1)
+            themes=lui.Group(2)
+            languages=lui.Group(3)
+            row=lui.Style(0,12,lui.Align.Center)
+            fill=lui.Size(0,0)
+            line=lui.Size(0,36)
+            heading=lui.Size(0,32)
+            theme=lui.RadioGroup(1)
+            language=lui.RadioGroup(2)
+            var ok=true
+            if !done(lui.column(w,body,lui.Group(0),fill,lui.Style(24,8,lui.Align.Start))) {ok=false}
+            if !done(lui.label_in(w,lui.ControlId(1),b"",body,heading)) {ok=false}
+            if !done(lui.row(w,themes,body,line,row)) {ok=false}
+            if !done(lui.radio_button_in(w,lui.ControlId(2),b"",theme,true,themes,fill)) {ok=false}
+            if !done(lui.radio_button_in(w,lui.ControlId(3),b"",theme,false,themes,fill)) {ok=false}
+            if !done(lui.label_in(w,lui.ControlId(4),b"",body,heading)) {ok=false}
+            if !done(lui.row(w,languages,body,line,row)) {ok=false}
+            if !done(lui.radio_button_in(w,lui.ControlId(5),b"English",language,true,languages,fill)) {ok=false}
+            if !done(lui.radio_button_in(w,lui.ControlId(6),b"Russian",language,false,languages,fill)) {ok=false}
+            if !done(lui.label_in(w,lui.ControlId(7),b"",body,heading)) {ok=false}
+            if !done(lui.checkbox_in(w,lui.ControlId(8),b"",true,body,line)) {ok=false}
+            if !done(lui.checkbox_in(w,lui.ControlId(9),b"",true,body,line)) {ok=false}
+            if !done(lui.label_in(w,lui.ControlId(10),b"",body,fill)) {ok=false}
+            if !done(lui.button_in(w,lui.ControlId(11),b"",body,lui.Size(0,40))) {ok=false}
+            if !done(lui.bind_caption(w,lui.ControlId(1),b"appearance")) {ok=false}
+            if !done(lui.bind_caption(w,lui.ControlId(2),b"light")) {ok=false}
+            if !done(lui.bind_caption(w,lui.ControlId(3),b"dark")) {ok=false}
+            if !done(lui.bind_caption(w,lui.ControlId(4),b"language")) {ok=false}
+            if !done(lui.bind_caption(w,lui.ControlId(6),b"russian")) {ok=false}
+            if !done(lui.bind_caption(w,lui.ControlId(7),b"greeting")) {ok=false}
+            if !done(lui.bind_caption(w,lui.ControlId(8),b"show")) {ok=false}
+            if !done(lui.bind_caption(w,lui.ControlId(9),b"name")) {ok=false}
+            if !done(lui.bind_caption(w,lui.ControlId(10),b"full")) {ok=false}
+            if !done(lui.bind_caption(w,lui.ControlId(11),b"reset")) {ok=false}
+            while ok {
+                match lui.next_event(w) {
+                    lui.Event.Close=>{break}
+                    lui.Event.Failed(e)=>{ok=false}
+                    lui.Event.Click(id)=>{
+                        if id.value==11 {
+                            if !done(lui.set_checked(w,lui.ControlId(2),true)) {ok=false}
+                            if !done(lui.set_checked(w,lui.ControlId(5),true)) {ok=false}
+                            if !done(lui.set_checked(w,lui.ControlId(8),true)) {ok=false}
+                            if !done(lui.set_checked(w,lui.ControlId(9),true)) {ok=false}
+                        }
+                        if id.value==2||id.value==11 {
+                            if !done(lui.set_theme(w,lui.Theme.Light)) {ok=false}
+                        }
+                        if id.value==3 {
+                            if !done(lui.set_theme(w,lui.Theme.Dark)) {ok=false}
+                        }
+                        if id.value==5||id.value==11 {
+                            if !done(lui.set_locale(w,lui.Locale.English)) {ok=false}
+                        }
+                        if id.value==6 {
+                            if !done(lui.set_locale(w,lui.Locale.Russian)) {ok=false}
+                        }
+                        match lui.checked(w,lui.ControlId(8)) {
+                            Err(e)=>{ok=false}
+                            Ok(show)=>{
+                                if !done(lui.set_enabled(w,lui.ControlId(9),show)) {ok=false}
+                                if !show {
+                                    if !done(lui.set_text(w,lui.ControlId(10),b"")) {ok=false}
+                                } else {
+                                    match lui.checked(w,lui.ControlId(9)) {
+                                        Err(e)=>{ok=false}
+                                        Ok(name)=>{
+                                            if name {
+                                                if !done(lui.bind_caption(w,lui.ControlId(10),b"full")) {ok=false}
+                                            } else {
+                                                if !done(lui.bind_caption(w,lui.ControlId(10),b"short")) {ok=false}
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if !done(lui.destroy(move w)) {return 3}
+            if !ok {return 2}
+            return 0
+        }
+    }
+}

@@ -20,7 +20,11 @@ class LuiTests(unittest.TestCase):
         control = (['lui.Window', 'lui.ControlId', 'View<u8>', 'lui.Rect'], 'lui.Status', [0])
         group = (['lui.Window', 'lui.Group', 'lui.Group', 'lui.Size', 'lui.Style'], 'lui.Status', [0])
         child = (control[0][:-1] + ['lui.Group', 'lui.Size'], 'lui.Status', [0])
+        query = (control[0][:2], 'Result<bool,lui.Error>', [0])
+        setter = (control[0][:2] + ['bool'], 'lui.Status', [0])
         expected = {
+            'lui.checked': query, 'lui.enabled': query,
+            'lui.set_checked': setter, 'lui.set_enabled': setter,
             'lui.resizable_window': (['View<u8>', 'u32', 'u32'], 'Result<lui.Window,lui.Error>', []),
             'lui.row': group, 'lui.column': group,
             'lui.button_in': child, 'lui.input_in': child, 'lui.label_in': child,
@@ -36,10 +40,14 @@ class LuiTests(unittest.TestCase):
             'lui.next_event': (['lui.Window'], 'lui.Event', [0]),
             'lui.destroy': (['lui.Window'], 'lui.Status', []),
         }
+        for suffix, bounds in [('', ['lui.Rect']), ('_in', ['lui.Group', 'lui.Size'])]:
+            for name, args in [('checkbox', ['bool']), ('radio_button', ['lui.RadioGroup', 'bool'])]:
+                expected['lui.' + name + suffix] = (control[0][:3] + args + bounds, 'lui.Status', [0])
         for name, signature in expected.items():
             self.assertEqual(surface[name], signature)
         compile_app(HERE/'contract.liza')
         compile_app(HERE/'form.liza')
+        compile_app(HERE/'settings.liza')
 
     def test_catalogs(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -84,6 +92,8 @@ class LuiTests(unittest.TestCase):
                 ('a=lui.destroy(move w);b=lui.set_locale(w,lui.Locale.English);return 0', 'move|available'),
                 ('a=lui.row(w,lui.ControlId(1),lui.Group(0),lui.Size(0,0),lui.Style(0,0,lui.Align.End));return 0', 'Group'),
                 ('a=lui.destroy(move w);b=lui.button_in(w,lui.ControlId(1),b"x",lui.Group(1),lui.Size(0,0));return 0', 'move|available'),
+                ('a=lui.radio_button(w,lui.ControlId(2),b"x",lui.Group(1),true,lui.Rect(0,0,64,32));return 0', 'RadioGroup'),
+                ('a=lui.destroy(move w);b=lui.checked(w,lui.ControlId(1));return 0', 'move|available'),
                 ('a=luihost.wait(w);return 0', 'private native'),
                 ('a=lui.set_text(w,1,b"x");return 0', 'ControlId'),
             ]:
