@@ -14,6 +14,10 @@
 
 extern "C" {
 size_t lui_model_size();
+uint32_t lui_model_add_list(void *, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t);
+uint32_t lui_model_list_op(void *, uint32_t, uint32_t, uint32_t, const char *, uint32_t);
+uint32_t lui_model_request(void *, void *);
+uint32_t lui_model_wheel(void *, uint32_t, uint32_t, uint32_t, uint32_t);
 uint32_t lui_model_choice(void *, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t,
                           uint32_t, uint32_t, uint32_t, const char *, uint32_t);
 uint32_t lui_model_state(void *, uint32_t, uint32_t);
@@ -42,15 +46,26 @@ struct Surface {
     std::unique_ptr<void, decltype(&std::free)> model{std::calloc(1, lui_model_size()), std::free};
     bool closing = false;
     uint32_t pending = 0;
+    int64_t wheel_delta = 0;
+    bool has_lists = false;
+    bool rows_updated = false;
     wui::rect bounds{};
     std::weak_ptr<wui::window> frame;
 
     void dispatch(uint32_t result) noexcept {
         if (!result) return;
-        if (result <= 65535) pending = pending ? failure : result;
+        if (result != 65536) pending = pending ? failure : result;
         try {
             if (auto window = frame.lock()) window->redraw(bounds);
         } catch (...) { pending = failure; }
+    }
+
+    void wheel(int x, int y, int delta) noexcept {
+        if (closing || !has_lists || x<0 || y<0) return;
+        wheel_delta += delta;
+        auto steps = wheel_delta / 120;
+        wheel_delta %= 120;
+        if (steps) dispatch(lui_model_wheel(model.get(),x,y,steps>0,uint32_t(steps>0 ? steps : -steps)));
     }
 
     void pointer(uint32_t action, uint32_t x, uint32_t y) noexcept {
@@ -191,6 +206,7 @@ extern "C" Window *lui_open(const char *title, uint32_t len, uint32_t width, uin
                     case Mouse::move: case Mouse::enter: surface->pointer(0,m.x<0 ? 0 : m.x,m.y); break;
                     case Mouse::left_down: case Mouse::left_double: surface->pointer(1,m.x,m.y); break;
                     case Mouse::left_up: surface->pointer(2,m.x,m.y); break;
+                    case Mouse::wheel: surface->wheel(m.x,m.y,m.wheel_delta); break;
                     case Mouse::leave: surface->pointer(3,0,0); break;
                     default: break;
                 }
@@ -332,11 +348,39 @@ extern "C" uint32_t lui_locale(Window *w, uint32_t ru) noexcept {
     } catch (...) { return backend; }
 }
 
-extern "C" uint32_t lui_wait(Window *w) noexcept {
+extern "C" uint32_t lui_list(Window *w, uint32_t id, uint32_t parent, uint32_t x, uint32_t y,
+                             uint32_t width, uint32_t height, uint32_t count) noexcept {
+    if (!lui_ready(w) || w->surface->closing) return closed;
+    auto &s = *w->surface;
+    auto code = lui_model_add_list(s.model.get(),id,parent,x,y,width,height,count);
+    if (!code) {
+        s.has_lists = true;
+        s.dispatch(65536);
+    }
+    return code;
+}
+
+extern "C" uint32_t lui_list_op(Window *w, uint32_t id, uint32_t op, uint32_t value,
+                                const char *p, uint32_t n) noexcept {
+    if (!lui_ready(w) || w->surface->closing) return closed;
+    auto &s = *w->surface;
+    auto code = lui_model_list_op(s.model.get(),id,op,value,p,n);
+    if (!code) s.rows_updated = true;
+    return code;
+}
+
+static uint32_t wait_event(Window *w, void *rows) noexcept {
     if (!lui_ready(w)) return failure;
     try {
         auto &events = *w->surface;
+        if (events.has_lists && !rows) return failure;
+        // Batch all row writes from one application turn into a single redraw.
+        if (events.rows_updated) {
+            events.rows_updated = false;
+            events.dispatch(65536);
+        }
         while (!events.closing && !events.pending) {
+            if (rows && lui_model_request(events.model.get(),rows)) return 65536;
             @autoreleasepool {
                 NSEvent *event = [NSApp nextEventMatchingMask:NSEventMaskAny
                     untilDate:[NSDate distantFuture] inMode:NSDefaultRunLoopMode dequeue:YES];
@@ -364,6 +408,9 @@ extern "C" uint32_t lui_wait(Window *w) noexcept {
         return std::exchange(events.pending, 0u);
     } catch (...) { return failure; }
 }
+
+extern "C" uint32_t lui_wait(Window *w) noexcept { return wait_event(w,nullptr); }
+extern "C" uint32_t lui_list_wait(Window *w, void *rows) noexcept { return wait_event(w,rows); }
 
 extern "C" uint32_t lui_destroy(Window *w) noexcept {
     @autoreleasepool {

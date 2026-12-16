@@ -23,6 +23,13 @@ class LuiTests(unittest.TestCase):
         query = (control[0][:2], 'Result<bool,lui.Error>', [0])
         setter = (control[0][:2] + ['bool'], 'lui.Status', [0])
         expected = {
+            'lui.list': (['lui.Window', 'lui.ControlId', 'u32', 'lui.Rect'], 'lui.Status', [0]),
+            'lui.list_in': (['lui.Window', 'lui.ControlId', 'u32', 'lui.Group', 'lui.Size'], 'lui.Status', [0]),
+            'lui.list_row': (['lui.Window', 'lui.ControlId', 'u32', 'View<u8>'], 'lui.Status', [0]),
+            'lui.set_list_count': (control[0][:2]+['u32'], 'lui.Status', [0]),
+            'lui.select_item': (control[0][:2]+['u32'], 'lui.Status', [0]),
+            'lui.selected_item': (control[0][:2], 'Result<lui.Selection,lui.Error>', [0]),
+            'lui.next_list_event': (['lui.Window'], 'lui.ListEvent', [0]),
             'lui.checked': query, 'lui.enabled': query,
             'lui.set_checked': setter, 'lui.set_enabled': setter,
             'lui.resizable_window': (['View<u8>', 'u32', 'u32'], 'Result<lui.Window,lui.Error>', []),
@@ -48,6 +55,7 @@ class LuiTests(unittest.TestCase):
         compile_app(HERE/'contract.liza')
         compile_app(HERE/'form.liza')
         compile_app(HERE/'settings.liza')
+        compile_app(HERE/'list_demo.liza')
 
     def test_catalogs(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -94,6 +102,8 @@ class LuiTests(unittest.TestCase):
                 ('a=lui.destroy(move w);b=lui.button_in(w,lui.ControlId(1),b"x",lui.Group(1),lui.Size(0,0));return 0', 'move|available'),
                 ('a=lui.radio_button(w,lui.ControlId(2),b"x",lui.Group(1),true,lui.Rect(0,0,64,32));return 0', 'RadioGroup'),
                 ('a=lui.destroy(move w);b=lui.checked(w,lui.ControlId(1));return 0', 'move|available'),
+                ('a=lui.destroy(move w);b=lui.next_list_event(w);return 0', 'move|available'),
+                ('a=lui.list(w,lui.Group(1),5,lui.Rect(0,30,80,60));return 0', 'ControlId'),
                 ('a=luihost.wait(w);return 0', 'private native'),
                 ('a=lui.set_text(w,1,b"x");return 0', 'ControlId'),
             ]:

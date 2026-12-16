@@ -51,3 +51,21 @@ define i32 @lui_model_state(ptr %m, i32 %id, i32 %op) {
   %r = call i32 @liza_lui.state(ptr %m, i32 %id, i32 %op)
   ret i32 %r
 }
+define i32 @lui_model_add_list(ptr %m, i32 %id, i32 %parent, i32 %x, i32 %y, i32 %w, i32 %h, i32 %count) {
+  %r = call i32 @liza_lui.add_list(ptr %m, i32 %id, i32 %parent, i32 %x, i32 %y, i32 %w, i32 %h, i32 %count)
+  ret i32 %r
+}
+define i32 @lui_model_list_op(ptr %m, i32 %id, i32 %op, i32 %value, ptr %p, i32 %n) {
+  %base = insertvalue {ptr, i32} zeroinitializer, ptr %p, 0
+  %text = insertvalue {ptr, i32} %base, i32 %n, 1
+  %r = call i32 @liza_lui.list_op(ptr %m, i32 %id, i32 %op, i32 %value, {ptr, i32} %text)
+  ret i32 %r
+}
+define i32 @lui_model_request(ptr %m, ptr %rows) {
+  %r = call i32 @liza_lui.request(ptr %m, ptr %rows)
+  ret i32 %r
+}
+define i32 @lui_model_wheel(ptr %m, i32 %x, i32 %y, i32 %up, i32 %steps) {
+  %r = call i32 @liza_lui.wheel(ptr %m, i32 %x, i32 %y, i32 %up, i32 %steps)
+  ret i32 %r
+}

@@ -1,0 +1,90 @@
+import lui
+
+fn done(s:lui.Status)->bool {
+    match s {lui.Status.Done=>{return true} lui.Status.Failed(e)=>{return false}}
+}
+
+// Generate each requested caption from its index. No retained application callback.
+struct Caption {bytes:[u8;32];length:u32}
+fn line(prefix:View<u8>,index:u32)->Caption {
+    var bytes:[u8;32]=[0;32]
+    var i:u32=0
+    while i<prefix.len {bytes[i]=prefix[i];i=i+1}
+    var n=index+1
+    var digits:[u8;7]=[0;7]
+    var start:u32=7
+    while n>0 {
+        start=start-1
+        digits[start]=48+u8(n%10)
+        n=n/10
+    }
+    while start<7 {
+        bytes[i]=digits[start]
+        i=i+1
+        start=start+1
+    }
+    return Caption(bytes,i)
+}
+
+fn main()->u32:io,alloc {
+    match lui.resizable_window(b"Liza  /  Virtual list",440,542) {
+        Err(e)=>{return 1}
+        Ok(w)=>{
+            body=lui.Group(1)
+            list_id=lui.ControlId(2)
+            info=lui.ControlId(3)
+            var ok=true
+            if !done(lui.column(w,body,lui.Group(0),lui.Size(0,0),lui.Style(24,12,lui.Align.Start))) {ok=false}
+            if !done(lui.label_in(w,lui.ControlId(1),b"1,000,000 rows",body,lui.Size(0,32))) {ok=false}
+            if !done(lui.list_in(w,list_id,1000000,body,lui.Size(0,0))) {ok=false}
+            if !done(lui.label_in(w,info,b"Select a row",body,lui.Size(0,32))) {ok=false}
+            nav=lui.Group(2)
+            if !done(lui.row(w,nav,body,lui.Size(0,40),lui.Style(0,12,lui.Align.Center))) {ok=false}
+            if !done(lui.button_in(w,lui.ControlId(4),b"First row",nav,lui.Size(0,40))) {ok=false}
+            if !done(lui.button_in(w,lui.ControlId(5),b"Last row",nav,lui.Size(0,40))) {ok=false}
+            while ok {
+                var activate=false
+                var changed=false
+                match lui.next_list_event(w) {
+                    lui.ListEvent.Close=>{break}
+                    lui.ListEvent.Failed(e)=>{ok=false}
+                    lui.ListEvent.Click(id)=>{
+                        var index:u32=0
+                        if id.value==5 {index=999999}
+                        if done(lui.select_item(w,list_id,index)) {changed=true} else {ok=false}
+                    }
+                    lui.ListEvent.Rows(rows)=>{
+                        var i=rows.first
+                        while i<rows.first+rows.count {
+                            caption=line(b"Row ",i)
+                            text=caption.bytes
+                            if !done(lui.list_row(w,rows.id,i,view text[0..caption.length])) {ok=false;break}
+                            i=i+1
+                        }
+                    }
+                    lui.ListEvent.Changed(id)=>{changed=true}
+                    lui.ListEvent.Activate(id)=>{activate=true}
+                }
+                if changed||activate {
+                    match lui.selected_item(w,list_id) {
+                        Err(e)=>{ok=false}
+                        Ok(selection)=>{
+                            match selection {
+                                lui.Selection.Empty=>{}
+                                lui.Selection.Index(index)=>{
+                                    var value=line(b"Selected: ",index)
+                                    if activate {value=line(b"Activated: ",index)}
+                                    data=value.bytes
+                                    if !done(lui.set_text(w,info,view data[0..value.length])) {ok=false}
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if !done(lui.destroy(move w)) {return 3}
+            if !ok {return 2}
+            return 0
+        }
+    }
+}
