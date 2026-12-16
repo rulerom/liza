@@ -1,5 +1,5 @@
 """Liza IR -> textual LLVM IR. The host toolchain supplies ABI and linking."""
-from .types import is_vec, is_product, product_args
+from .types import is_function, function_parts, is_vec, is_product, product_args
 from dataclasses import replace
 from .storage import owned_variant, caller_plan, direct_owned_variant
 from .field_forwarding import analyze as field_forwarding
@@ -9,6 +9,7 @@ from .types import INTEGER_TYPES, width, signed, bounds, convert_integer, is_arr
 def llvm(module, target=None, *, native_binding=None):
     class LLVMTypes(dict):
         def __missing__(self, t):
+            if is_function(t): return 'ptr'
             if is_product(t):
                 result = '{ '+', '.join(self[c] for c in product_args(t))+' }'
             elif is_vec(t):
@@ -246,13 +247,15 @@ def llvm(module, target=None, *, native_binding=None):
         value_types = {p['name']: types[p['type']] for p in fn.params}
         logical = {p['name']: p['type'] for p in fn.params}
         logical.update({op.result:op.type for b in fn.blocks for op in b.operations})
-        materialized = {'vec.get', 'vec.pop', 'vec.push', 'vec.set', 'view.read', 'array.repeat', 'array.construct', 'struct.construct', 'variant.construct', 'array.update', 'struct.update', 'call', 'phi', 'storage.read'}
+        materialized = {'vec.get', 'vec.pop', 'vec.push', 'vec.set', 'view.read', 'array.repeat', 'array.construct', 'struct.construct', 'variant.construct', 'array.update', 'struct.update', 'call', 'call.indirect', 'phi', 'storage.read'}
         # LLVM guards split semantic blocks. Phi edges reference their final labels.
         exits, aliases = {}, {}
         for block in fn.blocks:
             exits[block.name] = block.name
             for op in block.operations:
                 refs[op.result] = str(int(op.args[0])) if op.op == 'constant' else f'%{op.result}'
+                if op.op == 'function.ref':
+                    refs[op.result] = '@liza_'+op.callee
                 if large(op.type) and op.op in materialized:
                     refs[op.result] = f'%{op.result}_mem'
                 if op.op in ('region.create', 'region.alloc'):
@@ -361,7 +364,7 @@ def llvm(module, target=None, *, native_binding=None):
                 if op.op != 'phi':
                     flush()
                 name, ty = op.result, types[op.type]
-                if op.op in ('constant', 'text.literal', 'bytes.literal', 'copy', 'move', 'unpack.consume') or (op.op.startswith('convert.') and op.source_type == 'integer'):
+                if op.op in ('function.ref', 'constant', 'text.literal', 'bytes.literal', 'copy', 'move', 'unpack.consume') or (op.op.startswith('convert.') and op.source_type == 'integer'):
                     continue
                 args = [refs[a] for a in op.args]
                 if large(op.type) and op.op == 'phi':
@@ -606,20 +609,27 @@ def llvm(module, target=None, *, native_binding=None):
                     lines.append(f'  %{name}_wide = {op.op} {wide} {left}, {right}')
                     value = clamp(name, f'%{name}_wide', wide, op.type)
                     lines.append(f'  %{name} = trunc {wide} {value} to {ty}')
-                elif op.op == 'call':
-                    callee = plan.calls.get(name, op.callee)
+                elif op.op in ('call', 'call.indirect'):
+                    if op.op == 'call.indirect':
+                        callee = refs[op.args[0]]
+                        formal_types = [t for _, t in function_parts(op.source_type)[0]]
+                        offset = 1
+                    else:
+                        callee = '@liza_'+plan.calls.get(name, op.callee)
+                        formal_types = signatures[op.callee]
+                        offset = 0
                     actuals = []
-                    for i,(a,t) in enumerate(zip(op.args,signatures[op.callee])):
+                    for i,(a,t) in enumerate(zip(op.args[offset:], formal_types), offset):
                         if large(t) or (i < len(op.parameter_modes) and op.parameter_modes[i] in ('mutable', 'readonly') and t in structs and structs[t].properties['copyable']):
                             actuals.append(f'ptr {refs[a]}')
                         else:
                             actuals.append(f'{value_types[a]} {refs[a]}')
                     if large(op.type):
                         typed = ', '.join([f'ptr sret({ty}) {refs[name]}'] + actuals)
-                        lines.append(f'  call void @liza_{callee}({typed})')
+                        lines.append(f'  call void {callee}({typed})')
                     else:
                         typed = ', '.join(actuals)
-                        lines.append(f'  %{name} = call {ty} @liza_{callee}({typed})')
+                        lines.append(f'  %{name} = call {ty} {callee}({typed})')
                 elif op.op == 'phi':
                     incoming = ', '.join(f'[ {value}, %{predecessor_label(block_name, block.name)} ]'
                                          for value, block_name in zip(args, op.incoming_blocks))

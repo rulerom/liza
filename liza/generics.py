@@ -9,7 +9,7 @@ from dataclasses import fields, is_dataclass, replace
 import hashlib
 import json
 from .frontend import CompileError, Expr, Statement, Struct
-from .types import is_array, is_view, element_type, type_application
+from .types import map_function, is_function, is_array, is_view, element_type, type_application
 
 
 class Signatures(dict):
@@ -65,6 +65,7 @@ class Monomorphizer:
         return t
 
     def substitute(self, t, mapping):
+        if is_function(t): return map_function(t, lambda a: self.substitute(a, mapping))
         if t in mapping:return mapping[t]
         if is_array(t):
             element,count=t[1:-1].rsplit(';',1)
@@ -74,6 +75,7 @@ class Monomorphizer:
         return t
 
     def concrete_type(self,t,token):
+        if is_function(t): return map_function(t, lambda a: self.concrete_type(a, token))
         if is_array(t):
             element,count=t[1:-1].rsplit(';',1)
             if not count.isdigit() or int(count)>4294967295:

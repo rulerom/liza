@@ -1,11 +1,11 @@
 """M0's deliberately restricted addressable value types and source discovery."""
-from .types import SCALAR_TYPES, is_array, element_type
+from .types import is_function, SCALAR_TYPES, is_array, element_type
 from .frontend import Conditional, While, Match, Scope, LoopControl, Update, Destructure
 from .readonly import projection_root
 
 
 def plain_value(t, structs):
-    if t in SCALAR_TYPES:
+    if is_function(t) or t in SCALAR_TYPES:
         return True
     if is_array(t):
         return plain_value(element_type(t), structs)

@@ -7,7 +7,7 @@ import json
 from typing import Optional
 from .frontend import CompileError, Token, Conditional, While, LoopControl, Match, Update, Scope, Destructure
 from .typecheck import infer_expression
-from .types import signed, SCALAR_TYPES, value_properties, is_array, is_view, element_type, array_length, validate_type, generic_args, is_buffer, buffer_element, effects
+from .types import display_type, is_function, function_parts, signed, SCALAR_TYPES, value_properties, is_array, is_view, element_type, array_length, validate_type, generic_args, is_buffer, buffer_element, effects
 from .ownership import check_ownership
 from .borrowing import check_borrows
 from .resources import check_resources
@@ -95,7 +95,24 @@ def structure_types(program, native_resources=()):
             raise CompileError(decl.name, 'duplicate structure or enum')
         declarations[decl.name.text] = decl
 
+    pending_signatures = set()
+
     def resolve(name, allow_view=True):
+        if is_function(name):
+            # A function address has fixed size even when a parameter names
+            # the enclosing structure. Check its signature after the layout.
+            if visiting:
+                pending_signatures.add(name)
+                return value_properties(name)
+            params, output, _ = function_parts(name)
+            for mode, t in params:
+                resolve(t)
+                if mode != 'value' and (t not in result or
+                        ((mode == 'mutable' or result[t].properties['copyable']) and not plain_value(t, result))):
+                    raise ValueError('invalid callback borrow parameter')
+            if not resolve(output, False)['copyable'] and any(m != 'value' for m, _ in params):
+                raise ValueError('borrowed callback requires copyable result')
+            return value_properties(name)
         if name == "memory.Region" or name in native_resources:
             return {"copyable": False, "implicit_copy": False}
         if is_product(name):
@@ -173,6 +190,9 @@ def structure_types(program, native_resources=()):
             result.variants[name] = VariantIR(name, entries, properties)
         else:
             result[name] = StructIR(name, entries, properties)
+        if not visiting:
+            while pending_signatures:
+                resolve(pending_signatures.pop())
         return properties
 
     def register(decl):
@@ -284,6 +304,8 @@ class Lowerer:
 
     def _emit_expression(self, expr, names, inferred):
         text, type_name = expr.token.text, inferred[id(expr)]
+        if expr.kind == 'function_ref':
+            return self.emit('function.ref', [], type=type_name, callee=text)
         if expr.kind == 'bytes':
             if len(text) > 4294967295:
                 raise CompileError(expr.token, 'byte literal exceeds u32 bytes')
@@ -340,7 +362,7 @@ class Lowerer:
             effect = self.signatures[text].effect_contract
             if effects(effect) - effects(self.fn.effect_contract):
                 missing = ','.join(sorted(effects(effect) - effects(self.fn.effect_contract)))
-                raise CompileError(expr.token, 'pure function cannot call '+missing+' function '+text)
+                raise CompileError(expr.token, 'pure function cannot call '+missing+' function '+display_type(text))
             if hasattr(self.signatures[text], 'memory_operation'):
                 fn = self.signatures[text]
                 relations = {
@@ -361,7 +383,10 @@ class Lowerer:
                                  **({"owner_binding":names[readonly_root(expr.args[0],self.readonly_names)]} if expr.args and readonly_root(expr.args[0],self.readonly_names) else {}),
                                  effect_contract=effect, bounds_policy='trap' if fn.memory_operation == 'buffer.update' else 'none',
                                  parameter_modes=parameter_modes(fn, expr.args, self.readonly_names))
-            result = self.emit('call', args, type=type_name, callee=text, effect_contract=effect,
+            indirect = is_function(text)
+            result = self.emit('call.indirect' if indirect else 'call', args, type=type_name,
+                               callee='' if indirect else text, source_type=text if indirect else '',
+                               effect_contract=effect,
                                parameter_modes=parameter_modes(self.signatures[text], expr.args, self.readonly_names))
             for loan in reversed(loans):
                 self.emit('loan.end', [loan], owner_binding=loan)
@@ -723,6 +748,8 @@ def lower(functions, dependency_audit=None, *, native_signatures=()):
     mono.structs = structs
     mono.check_bounds()
     signatures = Signatures({f.name.text: f for f in externals})
+    signatures.reference_targets = {f.name.text for f in functions
+                                    if not f.trusted_library and f.name.text != 'main'}
     signatures.monomorphizer = mono
     mono.signatures = signatures
     for fn in functions:
@@ -808,6 +835,14 @@ def lower(functions, dependency_audit=None, *, native_signatures=()):
         except CompileError as error:
             raise mono.trace(error) from None
         index += 1
+    # No foreign pointers or captures. Every possible target has an explicit
+    # address-taking site in this closed module. Overapproximate by exact type.
+    targets = {}
+    for fn in lowered:
+        for block in fn.blocks:
+            for op in block.operations:
+                if op.op == 'function.ref':
+                    targets.setdefault(op.type, set()).add(op.callee)
     # The scalar boundary alone does not prove thread-safety. Inspect the
     # complete reachable call graph and allow only audited runtime adapters.
     if worker_symbol:
@@ -834,6 +869,7 @@ def lower(functions, dependency_audit=None, *, native_signatures=()):
             for block in fn.blocks:
                 for op in block.operations:
                     if op.op == 'call': pending.append(op.callee)
+                    elif op.op == 'call.indirect': pending.extend(targets.get(op.source_type, ()))
     if channel_entries:
         by_name = {fn.name: fn for fn in lowered}
         external_names = {fn.name.text for fn in externals}
@@ -860,6 +896,8 @@ def lower(functions, dependency_audit=None, *, native_signatures=()):
                     for op in block.operations:
                         if op.op == 'call':
                             pending.append(op.callee)
+                        elif op.op == 'call.indirect':
+                            pending.extend(targets.get(op.source_type, ()))
                         elif op.effect_contract != 'pure' and not (op.effect_contract == 'alloc' and op.op in {'region.create','region.alloc','region.close','vec.create','vec.reserve'}):
                             raise CompileError(signatures[entry].name, 'channel role cannot use unaudited operation '+op.op)
         # Calls reachable from the caller cannot use either role capability,
@@ -876,6 +914,7 @@ def lower(functions, dependency_audit=None, *, native_signatures=()):
             for block in fn.blocks:
                 for op in block.operations:
                     if op.op == 'call': pending.append(op.callee)
+                    elif op.op == 'call.indirect': pending.extend(targets.get(op.source_type, ()))
     group_roles = {}
     if group_entries or group_pair_entries:
         by_name = {fn.name: fn for fn in lowered}
@@ -888,7 +927,7 @@ def lower(functions, dependency_audit=None, *, native_signatures=()):
         for fn in lowered:
             for block in fn.blocks:
                 for op in block.operations:
-                    if op.op == 'call' and op.callee in group_entries + group_pair_entries:
+                    if op.op in ('call', 'function.ref') and op.callee in group_entries + group_pair_entries:
                         raise CompileError(signatures[fn.name].name, 'group callback cannot be called directly: '+op.callee)
         for entry, role in [*zip(group_entries + group_pair_entries, ('producer','consumer') * ((len(group_entries)+len(group_pair_entries))//2)), ('main','owner')]:
             pending, seen = [entry], set()
@@ -909,10 +948,11 @@ def lower(functions, dependency_audit=None, *, native_signatures=()):
                 for block in fn.blocks:
                     for op in block.operations:
                         if op.op == 'call': pending.append(op.callee)
+                        elif op.op == 'call.indirect': pending.extend(targets.get(op.source_type, ()))
                         elif role != 'owner' and op.effect_contract != 'pure' and not (op.effect_contract == 'alloc' and op.op in {'region.create','region.alloc','region.close','vec.create','vec.reserve'}):
                             raise CompileError(signatures[entry].name, 'group role cannot use unaudited operation '+op.op)
     from .dependencies import check_dependencies
-    check_dependencies(dependency_records, structs, signatures, audit=dependency_audit, expression_maps=expression_maps)
+    check_dependencies(dependency_records, structs, signatures, targets=targets, audit=dependency_audit, expression_maps=expression_maps)
     module = ModuleIR(lowered, structs)
     module.specializations = mono.instances
     module.externals = externals
@@ -943,7 +983,7 @@ def annotate_traps(module):
                   for fn in module}
     for fn in module:
         for op in operations[fn.name]:
-            op.may_trap = (op.op == 'convert.checked' and op.source_type != 'integer') or op.overflow == 'trap' or op.shift_policy == 'trap' or op.division_policy == 'trap' or op.bounds_policy == 'trap'
+            op.may_trap = op.op == 'call.indirect' or (op.op == 'convert.checked' and op.source_type != 'integer') or op.overflow == 'trap' or op.shift_policy == 'trap' or op.division_policy == 'trap' or op.bounds_policy == 'trap'
         fn.may_trap = any(op.may_trap for op in operations[fn.name])
     changed = True
     while changed:
@@ -969,7 +1009,7 @@ def dump(module):
             return
         if t in getattr(structs, 'native_resources', ()) or t in ('memory.Region','net.Listener','net.Stream','net.DatagramSocket','net.Reactor','tls.Session','process.Child'):
             properties[t] = {'copyable': False, 'implicit_copy': False}
-        elif t == 'net.Connection':
+        elif is_function(t) or t == 'net.Connection':
             properties[t] = value_properties(t)
         elif is_product(t):
             for component in product_args(t): describe(component)

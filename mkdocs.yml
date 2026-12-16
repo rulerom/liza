@@ -130,6 +130,7 @@ nav:
       - Модули: modules.md
       - Обобщённые типы и функции: generics.md
       - Байтовые литералы: byte-literals.md
+      - Ссылки на функции: function-references.md
       - Эффекты и I/O: io-model.md
   - Память и владение:
       - Регионы и память: regions.md
