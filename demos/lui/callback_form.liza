@@ -1,0 +1,69 @@
+import lui
+import handlers
+
+struct State {changes:u32;clicks:u32}
+
+fn edited(borrow mut state:State,id:u32,kind:lui.Kind)->u32 {
+    state.changes=(state.changes+1)%1000
+    return 1
+}
+
+fn show(borrow mut state:State,id:u32,kind:lui.Kind)->u32 {
+    state.clicks=(state.clicks+1)%1000
+    return 2
+}
+
+fn ok(status:lui.Status)->bool {
+    match status {lui.Status.Done=>{return true} lui.Status.Failed(e)=>{return false}}
+}
+
+fn run(w:lui.Window)->u32:io,alloc {
+    var state=State(0,0)
+    var h=handlers.create<State,8>(edited)
+    if !handlers.on_change(borrow mut h,lui.ControlId(1),edited)||!handlers.on_click(borrow mut h,lui.ControlId(2),show) {
+        closed=lui.destroy(move w)
+        return 2
+    }
+    var result:u32=0
+    while true {
+        match handlers.dispatch(w,h,borrow mut state) {
+            lui.Action.Close=>{break}
+            lui.Action.Failed(e)=>{result=3;break}
+            lui.Action.Handled(code)=>{
+                changes=state.changes
+                clicks=state.clicks
+                digits:[u8;9]=[48+u8(changes/100),48+u8(changes/10%10),48+u8(changes%10),32,47,32,48+u8(clicks/100),48+u8(clicks/10%10),48+u8(clicks%10)]
+                if !ok(lui.set_text(w,lui.ControlId(6),view digits[0..9])) {result=6;break}
+                if code==2 {
+                    match lui.read_text(w,lui.ControlId(1)) {
+                        Err(e)=>{result=4;break}
+                        Ok(value)=>{
+                            data=value.bytes
+                            if !ok(lui.set_text(w,lui.ControlId(4),view data[0..value.length])) {result=5;break}
+                        }
+                    }
+                }
+            }
+            lui.Action.Click(id)=>{if id.value==3 {break}}
+            lui.Action.Change(id)=>{}
+        }
+    }
+    if !ok(lui.destroy(move w)) {return 8}
+    return result
+}
+
+fn main()->u32:io,alloc {
+    match lui.window(b"Liza / Callbacks",440,296) {
+        Err(e)=>{return 1}
+        Ok(w)=>{
+            field=ok(lui.input(w,lui.ControlId(1),b"",lui.Rect(24,56,392,42)))
+            submit=ok(lui.button(w,lui.ControlId(2),b"Show",lui.Rect(24,116,188,42)))
+            close=ok(lui.button(w,lui.ControlId(3),b"Close",lui.Rect(228,116,188,42)))
+            preview=ok(lui.label(w,lui.ControlId(4),b"",lui.Rect(24,176,392,42)))
+            legend=ok(lui.label(w,lui.ControlId(5),b"Edits / clicks",lui.Rect(24,232,180,36)))
+            counts=ok(lui.label(w,lui.ControlId(6),b"000 / 000",lui.Rect(228,232,188,36)))
+            if !legend||!counts||!field||!submit||!close||!preview {closed=lui.destroy(move w);return 9}
+            return run(move w)
+        }
+    }
+}

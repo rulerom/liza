@@ -1,6 +1,6 @@
 id = "liza"
 name = "Liza"
-version = "0.1.6"
+version = "0.1.7"
 schema_version = 1
 authors = ["Anton Golovkov"]
 description = "Syntax highlighting and outline for the Liza programming language"
@@ -8,5 +8,5 @@ repository = "https://github.com/rulerom/liza"
 
 [grammars.liza]
 repository = "https://github.com/rulerom/liza"
-rev = "7ef762bba9b61384d127fabb2ad259769b7312d5"
+rev = "ca9933de6e1c605805ba1c0f307544ad8b041c4a"
 path = "editors/tree-sitter-liza"

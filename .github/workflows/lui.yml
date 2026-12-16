@@ -1,10 +1,10 @@
 name: LUI window and events
 on:
   pull_request:
-    paths: ['liza/**', 'demos/lui/**', 'tests/test_lui.py', '.github/workflows/lui.yml']
+    paths: ['liza/**', 'demos/lui/**', 'examples/events/callbacks.liza', 'tests/test_lui.py', '.github/workflows/lui.yml']
   push:
     branches: [main]
-    paths: ['liza/**', 'demos/lui/**', 'tests/test_lui.py', '.github/workflows/lui.yml']
+    paths: ['liza/**', 'demos/lui/**', 'examples/events/callbacks.liza', 'tests/test_lui.py', '.github/workflows/lui.yml']
   workflow_dispatch:
 permissions:
   contents: read

@@ -1,0 +1,55 @@
+import lui
+import events.callbacks
+
+// One dense ID space per window. Zero denotes an unregistered slot.
+pub struct Handlers<S:copyable,N:u32> {
+    routes:events.callbacks.Registry<S,lui.Kind,N>
+    kinds:[u8;N]
+}
+
+pub fn create<S:copyable,N:u32>(initial:fn(borrow mut S,u32,lui.Kind)->u32)->Handlers<S,N> {
+    routes=events.callbacks.create<S,lui.Kind,N>(initial)
+    return Handlers<S,N>(routes,[0;N])
+}
+
+fn bind<S:copyable,N:u32>(borrow mut h:Handlers<S,N>,id:lui.ControlId,kind:u8,f:fn(borrow mut S,u32,lui.Kind)->u32)->bool {
+    if id.value==0||id.value>65535 {return false}
+    if !events.callbacks.on(borrow mut h.routes,id.value,f) {return false}
+    h.kinds[id.value]=kind
+    return true
+}
+
+pub fn on_click<S:copyable,N:u32>(borrow mut h:Handlers<S,N>,id:lui.ControlId,f:fn(borrow mut S,u32,lui.Kind)->u32)->bool {
+    return bind(borrow mut h,id,1,f)
+}
+
+pub fn on_change<S:copyable,N:u32>(borrow mut h:Handlers<S,N>,id:lui.ControlId,f:fn(borrow mut S,u32,lui.Kind)->u32)->bool {
+    return bind(borrow mut h,id,2,f)
+}
+
+pub fn off<S:copyable,N:u32>(borrow mut h:Handlers<S,N>,id:lui.ControlId)->bool {
+    if id.value==0||id.value>65535 {return false}
+    if !events.callbacks.off(borrow mut h.routes,id.value) {return false}
+    h.kinds[id.value]=0
+    return true
+}
+
+pub fn dispatch<S:copyable,N:u32>(w:lui.Window,borrow h:Handlers<S,N>,borrow mut state:S)->lui.Action:io,alloc {
+    event=lui.next_action(w)
+    match event {
+        lui.Action.Click(id)=>{
+            if id.value<N&&h.kinds[id.value]==1 {
+                return lui.Action.Handled(events.callbacks.dispatch(h.routes,borrow mut state,id.value,lui.Kind.Click))
+            }
+        }
+        lui.Action.Change(id)=>{
+            if id.value<N&&h.kinds[id.value]==2 {
+                return lui.Action.Handled(events.callbacks.dispatch(h.routes,borrow mut state,id.value,lui.Kind.Change))
+            }
+        }
+        lui.Action.Close=>{}
+        lui.Action.Failed(e)=>{}
+        lui.Action.Handled(code)=>{}
+    }
+    return event
+}

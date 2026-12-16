@@ -1,8 +1,8 @@
 """Source -> AST. No backend semantics live here."""
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import re
 import json
-from .types import SCALAR_TYPES, INTEGER_TYPES
+from .types import SCALAR_TYPES, INTEGER_TYPES, function_type
 
 
 @dataclass(frozen=True)
@@ -74,6 +74,15 @@ class Expr:
     kind: str
     args: list
     type_args: list = field(default_factory=list)
+
+    def as_invocation(self):
+        root, *fields = self.token.text.split('.')
+        target = Expr(replace(self.token, text=root), 'name', [])
+        for name in fields:
+            target = Expr(replace(self.token, text=name), 'field', [target])
+        self.kind = 'invoke'
+        self.args.insert(0, target)
+        return self
 
 
 @dataclass
@@ -271,7 +280,51 @@ class Parser:
         self.close_angle()
         return args
 
+    def effect_list(self, nested=False):
+        effect = 'pure'
+        if self.current.text == ':':
+            self.take(':')
+            if self.current.text not in ('pure', 'io', 'alloc'):
+                raise CompileError(self.current, "expected 'pure', 'io' or 'alloc'")
+            effect = self.take().text
+            while self.current.text == ',':
+                if nested and (self.tokens[self.index+1].text not in ('io', 'alloc', 'pure')
+                               or self.tokens[self.index+2].text == ':'):
+                    break
+                self.take(',')
+                next_effect = self.take()
+                if next_effect.text not in ('io', 'alloc') or effect == 'pure' or next_effect.text in effect.split(','):
+                    raise CompileError(next_effect, 'invalid or duplicate effect')
+                effect += ',' + next_effect.text
+        return effect
+
     def type_name(self):
+        if self.current.text == '(':
+            self.take('(')
+            result = self.type_name()
+            self.take(')')
+            return result
+        if self.current.text == 'fn':
+            self.take('fn')
+            self.take('(')
+            params = []
+            if self.current.text != ')':
+                while True:
+                    mode = 'value'
+                    if self.current.text == 'borrow':
+                        self.take('borrow')
+                        mode = 'readonly'
+                        if self.current.text == 'mut':
+                            self.take('mut')
+                            mode = 'mutable'
+                    params.append((mode, self.type_name()))
+                    if self.current.text != ',':
+                        break
+                    self.take(',')
+            self.take(')')
+            self.take('->')
+            result = self.type_name()
+            return function_type(params, result, self.effect_list(nested=True))
         if self.current.text == '[':
             self.take('['); element = self.type_name(); self.take(';')
             length = self.capacity(); self.take(']')
@@ -529,18 +582,7 @@ class Parser:
             self.take(')')
             self.take('->')
             result_type = self.type_name()
-            effect = 'pure'
-            if self.current.text == ':':
-                self.take(':')
-                if self.current.text not in ('pure', 'io', 'alloc'):
-                    raise CompileError(self.current, "expected 'pure', 'io' or 'alloc'")
-                effect = self.take().text
-                while self.current.text == ',':
-                    self.take(',')
-                    next_effect = self.take()
-                    if next_effect.text not in ('io', 'alloc') or effect == 'pure' or next_effect.text in effect.split(','):
-                        raise CompileError(next_effect, 'invalid or duplicate effect')
-                    effect += ',' + next_effect.text
+            effect = self.effect_list()
             body = self.block()
             functions.append(Function(name, params, body, result_type, effect, trusted_library=self.internal, public=public, generic_params=generics, readonly_params=readonly, mutable_params=mutable))
             self.generic_scope = {}
@@ -662,8 +704,19 @@ class Parser:
                 left = Expr(name, 'call', args, type_args)
             else:
                 left = Expr(name, 'name', [])
-        while self.current.text in ('.', '['):
-            if self.current.text == '.':
+        while self.current.text in ('.', '[', '('):
+            if self.current.text == '(':
+                token = self.take('(')
+                args = [left]
+                if self.current.text != ')':
+                    while True:
+                        args.append(self.expression())
+                        if self.current.text != ',':
+                            break
+                        self.take(',')
+                self.take(')')
+                left = Expr(token, 'invoke', args)
+            elif self.current.text == '.':
                 self.take('.')
                 field = self.identifier()
                 left = Expr(field, 'field', [left])

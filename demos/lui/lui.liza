@@ -95,6 +95,17 @@ pub fn next_event(w:Window)->Event:io,alloc {
     if code>65535 {return Event.Failed(Error.Backend)}
     return Event.Click(ControlId(code))
 }
+// Separate exhaustive sum so v1 Event matches stay source compatible.
+pub enum Action { Click(ControlId); Change(ControlId); Close; Failed(Error); Handled(u32) }
+pub enum Kind { Click; Change }
+
+pub fn next_action(w:Window)->Action:io,alloc {
+    code=luihost.wait_change(w)
+    if code==0 {return Action.Close}
+    if code<=65535 {return Action.Click(ControlId(code))}
+    if code>196608&&code<=262143 {return Action.Change(ControlId(code-196608))}
+    return Action.Failed(Error.Backend)
+}
 pub fn destroy(w:Window)->Status:io,alloc {
     return status(luihost.destroy(move w))
 }
@@ -830,9 +841,15 @@ fn key(borrow mut m:Model,action:u32,shift:u32,insert:View<u8>)->u32:io,alloc {
     while j<start {out[j]=text[j];j=j+1}
     while j<start+insert.len {out[j]=insert[j-start];j=j+1}
     while j<length {out[j]=text[end+(j-start-insert.len)];j=j+1}
-    m.captions[index]=Value(out,length)
     m.cursor=start+insert.len;m.anchor=m.cursor
-    return 65536
+    // Replacing a selection with identical bytes only changes the caret.
+    if length==text.len {
+        var k=start
+        while k<m.cursor&&text[k]==out[k] {k=k+1}
+        if k==m.cursor {return 65536}
+    }
+    m.captions[index]=Value(out,length)
+    return 196608+m.items[index].id
 }
 
 fn draw_input(g:Graphic,colors:Palette,r:Rect,focused:bool,cursor:u32,anchor:u32,text:View<u8>)->u32:io,alloc {

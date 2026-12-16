@@ -49,12 +49,28 @@ struct Surface {
     int64_t wheel_delta = 0;
     bool has_lists = false;
     bool rows_updated = false;
+    bool changes = false;
+    // One AppKit text commit can produce several WUI key notifications.
+    uint32_t queue[32]{};
+    unsigned head = 0, count = 0;
+
+    uint32_t pop() noexcept {
+        auto result = pending;
+        if (result == failure) count = 0;
+        pending = count ? queue[head] : 0;
+        if (count) { head = (head + 1) % 32; --count; }
+        return result;
+    }
     wui::rect bounds{};
     std::weak_ptr<wui::window> frame;
 
     void dispatch(uint32_t result) noexcept {
         if (!result) return;
-        if (result != 65536) pending = pending ? failure : result;
+        if (result != 65536 && (result <= 196608 || changes)) {
+            if (!pending) pending = result;
+            else if (count == 32) pending = failure;
+            else { queue[(head + count) % 32] = result; ++count; }
+        }
         try {
             if (auto window = frame.lock()) window->redraw(bounds);
         } catch (...) { pending = failure; }
@@ -379,6 +395,9 @@ static uint32_t wait_event(Window *w, void *rows) noexcept {
             events.rows_updated = false;
             events.dispatch(65536);
         }
+        // The legacy reader skips edits left over from an opt-in wait.
+        while (!events.changes && events.pending > 196608 && events.pending != failure)
+            events.pop();
         while (!events.closing && !events.pending) {
             if (rows && lui_model_request(events.model.get(),rows)) return 65536;
             @autoreleasepool {
@@ -405,20 +424,29 @@ static uint32_t wait_event(Window *w, void *rows) noexcept {
             }
         }
         if (events.closing) return 0;
-        return std::exchange(events.pending, 0u);
+        return events.pop();
     } catch (...) { return failure; }
 }
 
 extern "C" uint32_t lui_wait(Window *w) noexcept { return wait_event(w,nullptr); }
 extern "C" uint32_t lui_list_wait(Window *w, void *rows) noexcept { return wait_event(w,rows); }
+extern "C" uint32_t lui_wait_change(Window *w) noexcept {
+    if (!lui_ready(w)) return failure;
+    w->surface->changes = true;
+    const auto result = lui_wait(w);
+    w->surface->changes = false;
+    return result;
+}
 
 extern "C" uint32_t lui_destroy(Window *w) noexcept {
     @autoreleasepool {
         if (!lui_ready(w)) return closed;
         std::unique_ptr<Window> owned(w);
         active = nullptr;
+        const bool wasClosing = std::exchange(w->surface->closing, true);
+        w->surface->pending = w->surface->count = 0;
         try {
-            if (!w->surface->closing) w->frame->destroy();
+            if (!wasClosing) w->frame->destroy();
             return 0;
         } catch (...) { return backend; }
     }

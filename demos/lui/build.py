@@ -2,6 +2,7 @@
 import argparse
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -37,6 +38,7 @@ ABI = {
     'add': (U, [W, U, U, V, U, U, U, U]),
     'update': (U, [W, U, V]),
     'wait': (U, [W]),
+    'wait_change': (U, [W]),
     'destroy': (U, [W]),
 }
 BORROW = {'lui.list', 'lui.list_in', 'lui.next_list_event', 'lui.draw_list',
@@ -46,7 +48,7 @@ BORROW = {'lui.list', 'lui.list_in', 'lui.next_list_event', 'lui.draw_list',
           'lui.row', 'lui.column', 'lui.input_in', 'lui.button_in', 'lui.label_in',
           'lui.set_theme', 'lui.set_locale', 'lui.bind_caption',
           'lui.input', 'lui.read_text', 'lui.default_button', 'lui.draw_input',
-          'lui.button', 'lui.label', 'lui.set_text', 'lui.next_event'}
+          'lui.button', 'lui.label', 'lui.set_text', 'lui.next_event', 'lui.next_action', 'handlers.dispatch'}
 
 
 def binding(fn, lines):
@@ -104,8 +106,22 @@ def check_callbacks(module):
 
 
 def compile_app(source=HERE/'counter.liza'):
-    program = load_program(source, source.parent, native_namespaces=('luihost',),
-                           native_resources=(W, G), native_owners={'luihost': 'lui'})
+    # Stage the repository demo with the shared CB2 module under one source root.
+    # Standalone projects provide their own events/callbacks.liza.
+    with tempfile.TemporaryDirectory() as tmp:
+        if source.parent.resolve() == HERE:
+            root = Path(tmp)
+            for path in HERE.rglob('*.liza'):
+                if path.is_symlink():
+                    raise ValueError('symlink module paths are not supported')
+                target = root / path.relative_to(HERE)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(path, target)
+            (root/'events').mkdir(exist_ok=True)
+            shutil.copyfile(HERE.parents[1]/'examples/events/callbacks.liza', root/'events/callbacks.liza')
+            source = root/source.name
+        program = load_program(source, source.parent, native_namespaces=('luihost',),
+                               native_resources=(W, G), native_owners={'luihost': 'lui'})
     for fn in program:
         if fn.name.text == 'lui.paint':
             fn.borrowed_params = [1]
@@ -161,7 +177,7 @@ def build(wui, library, output, opt, source, smoke=False):
         host = HERE/'wui.mm'
         if smoke:
             host = HERE/{'form': 'input_smoke.mm', 'settings': 'choice_smoke.mm',
-                         'list_demo': 'list_smoke.mm'}.get(source.stem, 'smoke.mm')
+                         'callback_form': 'callback_smoke.mm', 'list_demo': 'list_smoke.mm'}.get(source.stem, 'smoke.mm')
         subprocess.run(['clang++', '-std=c++17', '-fobjc-arc', '-O'+opt,
                         '-I'+str(wui/'include'), '-I'+str(tmp), '-c', host,
                         '-o', tmp/'host.o'], check=True)

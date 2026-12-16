@@ -7,7 +7,7 @@ retain conditional dependencies until match refines the selected alternative.
 """
 from dataclasses import dataclass, field
 from .frontend import CompileError, Conditional, While, LoopControl, Match, Update, Scope, Destructure
-from .types import is_buffer, is_view, is_vec, is_product, product_args
+from .types import is_function, is_buffer, is_view, is_vec, is_product, product_args
 
 
 @dataclass(eq=True)
@@ -42,7 +42,7 @@ class Value:
 EMPTY = Value()
 
 
-def check_dependencies(records, structs, signatures, audit=None, expression_maps=None):
+def check_dependencies(records, structs, signatures, audit=None, expression_maps=None, *, targets=None):
     """Analyze records; optional audit publishes facts at expression checkpoints.
 
     records maps function names to (AST, expression types, match types, IR).
@@ -175,6 +175,11 @@ def check_dependencies(records, structs, signatures, audit=None, expression_maps
                 if node.token.text in ('net.read','net.udp_receive','net.reactor_udp_receive','groups.read','__liza_tls_read','__liza_tls_drain'): return Value(components=(arguments[1],EMPTY))
                 if node.token.text=='groups.udp_receive': return Value(components=(arguments[0],EMPTY))
                 if node.token.text=='net.reactor_read': return Value(components=(arguments[2],EMPTY))
+                if is_function(node.token.text):
+                    value = shape(signature.result_type, ('indirect',))
+                    if value.all_regions() or value.all_buffers():
+                        raise CompileError(node.token, 'indirect result requires a static storage origin')
+                    return EMPTY
                 result=analyze(node.token.text)
                 def substitute(origin):
                     if origin[0]=='parameter':
@@ -279,6 +284,9 @@ def check_dependencies(records, structs, signatures, audit=None, expression_maps
                 for op in block.operations:
                     if op.op=='call' and op.callee in records:
                         effects.update(records[op.callee][3].storage_contract['effects'])
+                    elif op.op == 'call.indirect':
+                        for target in (targets or {}).get(op.source_type, ()):
+                            effects.update(records[target][3].storage_contract['effects'])
             if effects != set(ir.storage_contract['effects']):
                 ir.storage_contract['effects']=sorted(effects);changed=True
 
