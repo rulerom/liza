@@ -17,6 +17,9 @@ from liza.stdlib import link_flags
 W, U, V = 'lui.Window', 'u32', 'View<u8>'
 G = 'lui.Graphic'
 ABI = {
+    'list': (U, [W] + [U]*7),
+    'list_wait': (U, [W, 'lui.Rows']),
+    'list_op': (U, [W, U, U, U, V]),
     'choice': (U, [W] + [U]*8 + [V]),
     'state': (U, [W, U, U]),
     'theme': (U, [W, U]),
@@ -36,7 +39,9 @@ ABI = {
     'wait': (U, [W]),
     'destroy': (U, [W]),
 }
-BORROW = {'lui.checkbox', 'lui.radio_button', 'lui.checkbox_in', 'lui.radio_button_in',
+BORROW = {'lui.list', 'lui.list_in', 'lui.next_list_event', 'lui.draw_list',
+          'lui.list_row', 'lui.set_list_count', 'lui.select_item', 'lui.selected_item',
+          'lui.checkbox', 'lui.radio_button', 'lui.checkbox_in', 'lui.radio_button_in',
           'lui.checked', 'lui.enabled', 'lui.set_checked', 'lui.set_enabled', 'lui.draw_choice',
           'lui.row', 'lui.column', 'lui.input_in', 'lui.button_in', 'lui.label_in',
           'lui.set_theme', 'lui.set_locale', 'lui.bind_caption',
@@ -50,7 +55,7 @@ def binding(fn, lines):
         return False
     op = name.split('.')[1]
     result, args = ABI[op]
-    types = {'lui.Value': 'ptr', W: 'ptr', G: 'ptr', U: 'i32', V: '{ ptr, i32 }'}
+    types = {'lui.Rows': 'ptr', 'lui.Value': 'ptr', W: 'ptr', G: 'ptr', U: 'i32', V: '{ ptr, i32 }'}
     params, native, call, unpack = [], [], [], []
     for i, t in enumerate(args):
         arg = f'{types[t]} %a{i}'
@@ -76,6 +81,10 @@ def check_callbacks(module):
     model = ('lui.Model', 'mutable')
     scalar = (U, 'value')
     expected = {
+        'lui.add_list': [model] + [scalar]*7,
+        'lui.list_op': [model] + [scalar]*3 + [(V, 'value')],
+        'lui.request': [model, ('lui.Rows', 'mutable')],
+        'lui.wheel': [model] + [scalar]*4,
         'lui.initialize': [model, scalar, scalar],
         'lui.resize': [model, scalar, scalar],
         'lui.choice': [model] + [scalar]*8 + [(V, 'value')],
@@ -106,7 +115,7 @@ def compile_app(source=HERE/'counter.liza'):
         Function(Token('luihost.'+op, 1, 1),
                  [(Token(f'p{i}', 1, 1), t) for i, t in enumerate(args)],
                  [], ret, 'io,alloc', borrowed_params=[0] if args[0] in (W, G) and op != 'destroy' else [],
-                 mutable_params=[2] if op == 'read' else [])
+                 mutable_params={'read': [2], 'list_wait': [1]}.get(op, []))
         for op, (ret, args) in ABI.items()]
     module = lower(program, native_signatures=signatures)
     check_callbacks(module)
@@ -151,7 +160,8 @@ def build(wui, library, output, opt, source, smoke=False):
         ir.write_text(code)
         host = HERE/'wui.mm'
         if smoke:
-            host = HERE/{'form': 'input_smoke.mm', 'settings': 'choice_smoke.mm'}.get(source.stem, 'smoke.mm')
+            host = HERE/{'form': 'input_smoke.mm', 'settings': 'choice_smoke.mm',
+                         'list_demo': 'list_smoke.mm'}.get(source.stem, 'smoke.mm')
         subprocess.run(['clang++', '-std=c++17', '-fobjc-arc', '-O'+opt,
                         '-I'+str(wui/'include'), '-I'+str(tmp), '-c', host,
                         '-o', tmp/'host.o'], check=True)

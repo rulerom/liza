@@ -108,6 +108,31 @@ fn check_choices(w:lui.Window)->u32:io,alloc {
     if !ok {return 7}
     return 0
 }
+fn check_lists(w:lui.Window)->u32:io,alloc {
+    var ok=true
+    a=lui.ControlId(1)
+    b=lui.ControlId(2)
+    r=lui.Rect(10,35,100,68)
+    if result(lui.list(w,a,1000001,r))!=1 {ok=false}
+    if result(lui.list(w,a,3,lui.Rect(10,35,100,35)))!=1 {ok=false}
+    if result(lui.list(w,a,3,r))!=0 {ok=false}
+    if result(lui.list(w,b,0,r))!=0 {ok=false}
+    if result(lui.list_row(w,a,0,b"First"))!=0 {ok=false}
+    if result(lui.list_row(w,a,0,b"First\n"))!=1 {ok=false}
+    if result(lui.list_row(w,a,2,b"Off screen"))!=1 {ok=false}
+    if result(lui.select_item(w,b,0))!=1 {ok=false}
+    if result(lui.select_item(w,a,2))!=0 {ok=false}
+    match lui.selected_item(w,b) {
+        Err(e)=>{ok=false}
+        Ok(s)=>{match s {lui.Selection.Empty=>{} lui.Selection.Index(i)=>{ok=false}}}
+    }
+    if result(lui.list(w,lui.ControlId(3),1,r))!=0 {ok=false}
+    if result(lui.list(w,lui.ControlId(4),1,r))!=0 {ok=false}
+    if result(lui.list(w,lui.ControlId(5),1,r))!=4 {ok=false}
+    if result(lui.destroy(move w))!=0 {return 8}
+    if !ok {return 9}
+    return 0
+}
 fn main()->u32:io,alloc {
     var i:u32=0
     while i<2 {
@@ -116,6 +141,10 @@ fn main()->u32:io,alloc {
             Ok(w)=>{result=check(move w);if result!=0 {return result}}
         }
         i=i+1
+    }
+    match lui.window(b"Lists",300,200) {
+        Err(e)=>{return 1}
+        Ok(w)=>{rc=check_lists(move w);if rc!=0 {return rc}}
     }
     match lui.window(b"Choices",300,200) {
         Err(e)=>{return 1}
